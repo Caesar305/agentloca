@@ -1,0 +1,77 @@
+# AgentLoca
+
+Run Claude, Codex and Gemini agents side by side on Windows, using the subscriptions you already pay for. Every agent gets its own chat, its own folder and its own brain.
+
+## Get going
+
+```powershell
+npm install
+npm run dev      # run it from source
+npm run dist     # build dist\AgentLoca-Setup-<version>.exe
+```
+
+First launch shows three brains. If one says **Install** or **Sign in**, that button opens a terminal running the vendor's own installer or login. AgentLoca notices when it's done.
+
+| Brain  | Runs on                   | CLI it drives            |
+| ------ | ------------------------- | ------------------------ |
+| Claude | Claude Pro, Max           | `claude` (Claude Code)   |
+| Codex  | ChatGPT Plus, Pro         | `codex`                  |
+| Gemini | Google AI Pro, Ultra      | `agy` (Antigravity CLI)  |
+
+## Using it
+
+- **Chat** is one agent, full size. **Wall** is everyone at once, with one box to message them all.
+- The eyes are the status: half shut is idle, spinning is working, wide and amber means it needs you, crossed out is an error.
+- **Ask first / Auto-edit / Full send** sets how much an agent can do without you. You can change it mid-turn.
+- Type while an agent works. Claude and Codex read it at their next step; Gemini gets it when the turn ends.
+- Hover an answer and pick **Send to…** to hand it to another agent.
+
+### Teams
+
+Any agent can lead up to 8 sub-agents, on any mix of brains. Tell the lead what you want ("get Codex to review this and Gemini to update the docs") and it brings them in itself, or add them by hand with **+** on the team strip.
+
+- Each sub-agent is a full chat of its own. Open it, read it, correct it.
+- Everyone on a team can message each other. When a sub-agent finishes, its answer goes to the lead, which wakes up and carries on.
+- A sub-agent gets the same freedom as its lead, never more, and works in the lead's folder or below it.
+- **Stop team** stops everyone. An agent you stopped stays stopped until you write to it.
+- After 40 automatic turns with no word from you, a team pauses and says so.
+
+| Keys           | Does                  |
+| -------------- | --------------------- |
+| `Ctrl N`       | New agent             |
+| `Ctrl 1` … `9` | Jump to an agent      |
+| `Ctrl G`       | Switch Chat and Wall  |
+
+## How it works
+
+AgentLoca starts each vendor's own CLI, unmodified, and talks to it over stdin and stdout. The CLI holds the login. The app never reads, stores or forwards a token, and by default it hides API keys in your environment from the CLIs so nothing gets billed per use (Settings, "Only use my subscriptions").
+
+```
+src/shared/types.ts        the contract everything builds against
+src/main/hub.ts            agents, status, approvals, queue, transcript
+src/main/team.ts           who can talk to whom, reports, the runaway guard
+src/main/team-server.ts    the channel: a local MCP server every CLI plugs into
+src/main/providers/        one adapter per CLI
+src/preload/               window.loca, the only bridge to the renderer
+src/renderer/              React UI
+```
+
+To add another brain, write one `ProviderModule` (see `src/main/providers/adapter.ts`), add its id to `ProviderId`, and give it a name and colour in `PROVIDER_META`.
+
+Agents reach each other through a small MCP server inside the app. It listens on 127.0.0.1 only, on a random port, and every agent has its own key, which is how it knows who is speaking.
+
+Chats live in `%APPDATA%\AgentLoca` as plain JSON on this PC.
+
+## Limits worth knowing
+
+- Gemini's CLI can't ask for permission when another app drives it. On **Ask first** it only reads and plans. Pick **Auto-edit** or **Full send** to let it work.
+- Two agents in the same folder edit the same files. The New agent window warns you.
+- Agents stop when you quit the app. Their conversations pick up where they left off next time you message them.
+
+## Tests
+
+```powershell
+npm test             # adapters and hub against scripted CLIs, no tokens spent
+npm run typecheck
+npm run build; node scripts/e2e.mjs C:\some\empty\folder   # the real app with your real logins
+```

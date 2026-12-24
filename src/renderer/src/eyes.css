@@ -1,0 +1,102 @@
+/* An agent's eyes are its status light. Shape comes from Eyes.tsx, mood from
+   data-mood here. Geometry is in viewBox units (44 x 24). */
+.eyes {
+  --hue: var(--color-ink-600);
+  --lid: color-mix(in srgb, var(--hue) 38%, var(--color-ink-900));
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.eyes .white {
+  fill: var(--hue);
+  transition: fill 200ms;
+}
+.eyes .pupil {
+  fill: var(--color-ink-950);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms ease-out;
+}
+.eyes .lid {
+  fill: var(--lid);
+  transform: translateY(-24px);
+  transition:
+    transform 260ms ease-out,
+    fill 200ms;
+}
+.eyes .cross {
+  opacity: 0;
+  stroke: var(--color-ink-950);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+/* Nothing to do: heavy lids. */
+.eyes[data-mood='idle'] .lid {
+  transform: translateY(-14px);
+}
+.eyes[data-mood='idle'] .pupil {
+  transform: translateY(0.6px);
+}
+
+/* Finished while you were away: awake, looking up at its name. */
+.eyes[data-mood='unread'] .pupil {
+  transform: translate(2.6px, -1.6px);
+}
+
+/* Working: pupils run laps, out of step with each other. */
+.eyes[data-mood='working'] .pupil {
+  animation: eyes-lap 1.15s linear infinite;
+}
+.eyes[data-mood='working'] .eye-b .pupil {
+  animation-duration: 0.85s;
+  animation-direction: reverse;
+}
+@keyframes eyes-lap {
+  from {
+    transform: rotate(0deg) translateX(3.6px);
+  }
+  to {
+    transform: rotate(360deg) translateX(3.6px);
+  }
+}
+
+/* Needs you: wide, amber, staring, blinks so you notice. */
+.eyes[data-mood='needs-you'] {
+  --hue: var(--color-wait);
+}
+.eyes[data-mood='needs-you'] .pupil {
+  transform: scale(0.72);
+}
+.eyes[data-mood='needs-you'] .lid {
+  animation: eyes-blink 2.6s ease-in-out infinite;
+}
+@keyframes eyes-blink {
+  0%,
+  88%,
+  100% {
+    transform: translateY(-24px);
+  }
+  93% {
+    transform: translateY(0);
+  }
+}
+
+.eyes[data-mood='error'] {
+  --hue: var(--color-bad);
+}
+.eyes[data-mood='error'] .pupil {
+  opacity: 0;
+}
+.eyes[data-mood='error'] .cross {
+  opacity: 1;
+}
+
+/* Provider missing or signed out. */
+.eyes[data-mood='off'] {
+  --hue: var(--color-ink-800);
+}
+.eyes[data-mood='off'] .lid {
+  fill: var(--color-ink-850);
+  transform: translateY(-4px);
+}

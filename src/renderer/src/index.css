@@ -1,0 +1,93 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/jetbrains-mono';
+@import './eyes.css';
+@import './chat.css';
+
+/* Surfaces, ink and teal come from ITP Workbench. Teal means "you can click
+   this" and nothing else. Provider hues mean "who is this" and only ever
+   colour an agent's eyes. Amber means "waiting on you", app-wide. */
+@theme {
+  --color-ink-950: #0d1117; /* app background */
+  --color-ink-900: #161b22; /* rail, panels */
+  --color-ink-850: #1f2632; /* hover, raised */
+  --color-ink-800: #252c37; /* cards, inputs */
+  --color-ink-700: #6d7783; /* strong borders (inputs); use /25../40 for hairlines */
+  --color-ink-600: #8b949e; /* secondary text */
+  --color-ink-500: #a2aab4; /* placeholders, subtitles */
+  --color-ink-400: #b1bac4; /* body text */
+  --color-ink-300: #e6edf3; /* headings, active text */
+
+  --color-teal-400: #2dd4bf;
+  --color-teal-500: #14b8a6;
+  --color-teal-600: #0d9488;
+
+  --color-wait: #f5b942; /* needs you */
+  --color-bad: #f87171; /* errors, stop, destructive */
+  --color-good: #56d364;
+
+  --font-sans: 'Instrument Sans Variable', 'Segoe UI', sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', Consolas, monospace;
+
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.4), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-modal: 0 8px 32px rgb(0 0 0 / 0.6);
+}
+
+/* In the base layer so any utility class can override it. */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    background: var(--color-ink-950);
+    color: var(--color-ink-400);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  .selectable,
+  input,
+  textarea,
+  code,
+  pre {
+    user-select: text;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-ink-700) 55%, transparent) transparent;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-teal-500);
+    outline-offset: 2px;
+  }
+  .drag {
+    -webkit-app-region: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
