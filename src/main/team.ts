@@ -111,15 +111,27 @@ const busy = (a: AgentView): boolean => a.status === 'working' || a.status === '
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 const clip = (s: string, cap: number, note: string): string => (s.length <= cap ? s : `${s.slice(0, cap)}\n\n[${note}]`)
 
+/** More tools for some agents, on the same channel. */
+export interface ExtraTools extends ToolBox {
+  instructions(agentId: string): string
+}
+
 /** `dir` holds one folder per agent, for CLIs that take their config from files. */
-export async function startTeam(host: TeamHost, dir: string): Promise<TeamPort> {
+export async function startTeam(host: TeamHost, dir: string, extra?: ExtraTools): Promise<TeamPort> {
   const team = new Team(host)
-  const server = await startChannelServer(team)
+  const server = await startChannelServer(
+    extra
+      ? {
+          list: (id) => [...team.list(id), ...extra.list(id)],
+          call: (id, name, args) => (extra.list(id).some((t) => t.name === name) ? extra : team).call(id, name, args)
+        }
+      : team
+  )
   return {
     channelFor(agentId) {
       const own = join(dir, agentId)
       mkdirSync(own, { recursive: true })
-      return { url: server.url, token: server.tokenFor(agentId), instructions: () => team.instructions(agentId), dir: own }
+      return { url: server.url, token: server.tokenFor(agentId), instructions: () => [team.instructions(agentId), extra?.instructions(agentId)].filter(Boolean).join('\n\n'), dir: own }
     },
     humanSpoke: (agentId) => team.humanSpoke(agentId),
     turnEnded: (...args) => team.turnEnded(...args),

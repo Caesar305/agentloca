@@ -58,6 +58,9 @@ export interface Agent {
   model: string | null
   effort: string | null
   autonomy: Autonomy
+  /** May see the screen and use the mouse and keyboard. Only the person
+   *  switches this on. */
+  control: boolean
   createdAt: number
   lastActiveAt: number
   /** The CLI's own conversation id, used to resume after a restart. */
@@ -106,7 +109,7 @@ export interface ImageRef {
 
 // ─── Transcript ────────────────────────────────────────────────────────────
 
-export type ToolKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'agent' | 'mcp' | 'todo' | 'other'
+export type ToolKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'agent' | 'screen' | 'mcp' | 'todo' | 'other'
 export type ToolStatus = 'running' | 'ok' | 'error' | 'denied'
 
 interface ItemBase {
@@ -140,6 +143,8 @@ export interface ToolItem extends ItemBase {
   /** Unified diff text for edits. */
   diff?: string
   output?: string
+  /** What the agent saw. Old ones are cleaned up, so the file may be gone. */
+  image?: ImageRef
   status: ToolStatus
   durationMs?: number
 }
@@ -175,7 +180,7 @@ export interface ApprovalRequest {
   id: string
   agentId: string
   ts: number
-  kind: 'command' | 'edit' | 'tool' | 'plan' | 'question'
+  kind: 'command' | 'edit' | 'tool' | 'plan' | 'question' | 'control'
   /** "Run a command", "Edit src/app.ts" ... */
   title: string
   /** The literal payload, never a summary: the exact command, input or plan. */
@@ -217,9 +222,10 @@ export interface NewAgent {
   model: string | null
   effort: string | null
   autonomy: Autonomy
+  control?: boolean
   parentId?: string | null
 }
-export type AgentPatch = Partial<Pick<Agent, 'name' | 'cwd' | 'model' | 'effort' | 'autonomy' | 'parentId'>>
+export type AgentPatch = Partial<Pick<Agent, 'name' | 'cwd' | 'model' | 'effort' | 'autonomy' | 'control' | 'parentId'>>
 
 /** The app's own updates. `version` is the new one, while there is one. */
 export interface UpdateState {

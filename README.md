@@ -36,11 +36,23 @@ Any agent can lead up to 8 sub-agents, on any mix of brains. Tell the lead what 
 - **Stop team** stops everyone. An agent you stopped stays stopped until you write to it.
 - After 40 automatic turns with no word from you, a team pauses and says so.
 
+### Your screen, mouse and keyboard
+
+Switch an agent to **Can use my computer** (next to its permissions) and it can look at your screen, click, scroll, type and press keys, in any program. What it sees shows up in its chat.
+
+- It is off for every agent until you switch it on. A lead cannot give it to its sub-agents.
+- Looking needs no further permission. Before it touches the mouse or keyboard it asks once per turn, unless it is on **Full send**.
+- One agent has the mouse at a time, and a bar at the top of the screen says who. **Stop** there, or `Ctrl Alt Esc`, stops that agent and switches this off for everyone.
+- Agents cannot click or type in AgentLoca itself, so they cannot answer their own requests.
+- What is on your screen goes to the company behind that agent, like anything else in the chat. Close what they should not see. The last 40 pictures per agent stay on this PC until you clear the chat.
+- Programs running as administrator do not accept its clicks.
+
 | Keys           | Does                  |
 | -------------- | --------------------- |
 | `Ctrl N`       | New agent             |
 | `Ctrl 1` … `9` | Jump to an agent      |
 | `Ctrl G`       | Switch Chat and Wall  |
+| `Ctrl Alt Esc` | Take the mouse back from an agent, from any program |
 
 ## How it works
 
@@ -51,6 +63,7 @@ src/shared/types.ts        the contract everything builds against
 src/main/hub.ts            agents, status, approvals, queue, transcript
 src/main/team.ts           who can talk to whom, reports, the runaway guard
 src/main/team-server.ts    the channel: a local MCP server every CLI plugs into
+src/main/control/          screen, mouse and keyboard for agents
 src/main/providers/        one adapter per CLI
 src/preload/               window.loca, the only bridge to the renderer
 src/renderer/              React UI
@@ -87,6 +100,8 @@ GitHub then runs the tests, builds the installer and publishes the release (`.gi
 npm test             # adapters and hub against scripted CLIs, no tokens spent
 npm run typecheck
 npm run test:clicks  # can a real mouse reach every button
+npm run test:recover # does a dead window come back with its agents
+node scripts/control.mjs C:\some\empty\folder  # computer control on a test window. Takes your mouse for 15 s
 npm run build; node scripts/update.mjs C:\some\empty\folder  # a throwaway copy installs, updates itself and is removed
 npm run build; node scripts/e2e.mjs C:\some\empty\folder   # the real app with your real logins
 ```

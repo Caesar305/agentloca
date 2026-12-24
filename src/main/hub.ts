@@ -25,6 +25,7 @@ import { MAX_TEAM, PROVIDER_META } from '../shared/types.ts'
 import type { Adapter, AdapterHost, ProviderModule } from './providers/adapter.ts'
 import type { AgentRecord, Store } from './store.ts'
 import { TRANSCRIPT_CAP } from './store.ts'
+import type { ControlHost } from './control/control.ts'
 import type { Delivery, TeamHost, TeamPort } from './team-contract.ts'
 
 export type Attention = 'done' | 'error' | 'needs-you'
@@ -95,9 +96,12 @@ const TRUNCATED = '\n… output cut here …'
  * Owns the agents. Adapters talk to the CLIs; everything a person sees (status,
  * transcript, approvals, queue, unread) is decided here. No Electron imports.
  */
-export class Hub implements TeamHost {
+export class Hub implements TeamHost, ControlHost {
   private readonly d: HubDeps
   private team: TeamPort | null = null
+  private control: { release(id: string): void; forget(id: string): void } | null = null
+  /** Requests the app itself made, by id. The rest belong to a CLI. */
+  private readonly ours = new Map<string, (a: ApprovalAnswer) => void>()
   private readonly rts = new Map<string, Runtime>()
   private visible = new Set<string>()
   private focused = true
@@ -115,6 +119,9 @@ export class Hub implements TeamHost {
   /** The team is built on top of the hub, so it plugs in afterwards. */
   attachTeam(team: TeamPort): void {
     this.team = team
+  }
+  attachControl(control: { release(id: string): void; forget(id: string): void }): void {
+    this.control = control
   }
 
   // ─── Agents ──────────────────────────────────────────────────────────────
@@ -153,6 +160,8 @@ export class Hub implements TeamHost {
       model: input.model,
       effort: input.effort,
       autonomy,
+      // Only the person hands out the mouse, never a lead.
+      control: byPerson && input.control === true,
       createdAt: now,
       lastActiveAt: now,
       sessionId: null,
@@ -195,6 +204,18 @@ export class Hub implements TeamHost {
       else this.dropAdapter(rt)
     }
 
+    if (patch.control !== undefined && patch.control !== rec.control) {
+      rec.control = patch.control
+      if (!patch.control) this.control?.release(id)
+      // The CLI lists its tools when it starts. Switching off works right away
+      // either way: the tools themselves check.
+      if (!rt.running) this.dropAdapter(rt)
+      else {
+        rt.recycle = true
+        if (patch.control) this.note(rt, 'info', `${rec.name} can use your screen, mouse and keyboard from its next turn.`)
+      }
+    }
+
     if (patch.cwd !== undefined && !samePath(patch.cwd, rec.cwd)) {
       if (rt.running) this.note(rt, 'warn', `Stop ${rec.name} first, then change its folder.`)
       else {
@@ -229,6 +250,9 @@ export class Hub implements TeamHost {
     this.d.store.agents.splice(this.d.store.agents.indexOf(rt.rec), 1)
     this.d.store.saveAgents()
     this.d.store.deleteTranscript(id)
+    this.d.store.deletePictures(id)
+    this.dropApprovals(rt)
+    this.control?.forget(id)
     this.d.emit({ type: 'agent-removed', id })
     this.team?.forget(id)
     for (const sub of this.subsOf(id)) this.update(sub.rec.id, { parentId: null })
@@ -245,6 +269,7 @@ export class Hub implements TeamHost {
     rt.paused = false
     Object.assign(rt.rec, { sessionId: null, contextPct: null, preview: '', queue: [], unread: false, halted: null })
     this.d.store.saveTranscript(id, rt.items)
+    this.d.store.deletePictures(id)
     this.d.emit({ type: 'transcript-reset', agentId: id })
     this.touch(rt)
   }
@@ -349,6 +374,7 @@ export class Hub implements TeamHost {
     // next send. One typed after this point goes out as soon as it stops.
     rt.paused = true
     rt.activity = 'Stopping'
+    this.control?.release(id)
     this.touch(rt)
     const { adapter, turnNo } = rt
     if (!adapter) return this.endTurn(rt, 'stopped')
@@ -369,6 +395,39 @@ export class Hub implements TeamHost {
     const rt = this.need(id)
     this.settleApproval(rt, approvalId, answer)
     this.touch(rt)
+  }
+
+  // ─── For computer control ────────────────────────────────────────────────
+
+  mayAct(id: string): boolean {
+    const rt = this.rts.get(id)
+    return !!rt?.running && !rt.stopping
+  }
+
+  ask(id: string, req: Omit<ApprovalRequest, 'id' | 'agentId' | 'ts'>): Promise<ApprovalAnswer> {
+    const rt = this.need(id)
+    const full: ApprovalRequest = { ...req, id: randomUUID(), agentId: id, ts: Date.now() }
+    return new Promise((resolve) => {
+      this.ours.set(full.id, resolve)
+      rt.approvals = [...rt.approvals, full]
+      this.wantAttention(rt, 'needs-you', full.title)
+      this.touch(rt)
+    })
+  }
+
+  picture(id: string, jpeg: Buffer): void {
+    const rt = this.rts.get(id)
+    const step = rt && this.itemsOf(rt).findLast((i) => i.kind === 'tool' && i.tool === 'screen' && i.status === 'running')
+    if (!rt || !step) return
+    const { chat } = rt
+    this.d.store.savePicture(id, jpeg).then(
+      (image) => {
+        // The step may have finished while the picture was being saved.
+        const now = this.itemsOf(rt).findLast((i) => i.id === step.id)
+        if (rt.chat === chat && this.rts.get(id) === rt && now?.kind === 'tool') this.upsert(rt, { ...now, image })
+      },
+      (err) => console.error('could not save a screen picture', err)
+    )
   }
 
   setVisible(ids: string[]): void {
@@ -593,7 +652,20 @@ export class Hub implements TeamHost {
     rt.turnStartedAt = null
     rt.failed = failed
     rt.activity = null
+    this.dropApprovals(rt)
+    this.control?.release(rt.rec.id)
+  }
+
+  private dropApprovals(rt: Runtime): void {
+    for (const { id } of rt.approvals) this.settleOurs(id, { decision: 'deny' })
     rt.approvals = []
+  }
+
+  private settleOurs(id: string, answer: ApprovalAnswer): boolean {
+    const done = this.ours.get(id)
+    this.ours.delete(id)
+    done?.(answer)
+    return !!done
   }
 
   private endTurn(rt: Runtime, outcome: TurnOutcome): void {
@@ -648,7 +720,7 @@ export class Hub implements TeamHost {
   private settleApproval(rt: Runtime, id: string, answer: ApprovalAnswer): void {
     if (!rt.approvals.some((a) => a.id === id)) return
     rt.approvals = rt.approvals.filter((a) => a.id !== id)
-    rt.adapter?.answer(id, answer)
+    if (!this.settleOurs(id, answer)) rt.adapter?.answer(id, answer)
   }
 
   private dropAdapter(rt: Runtime): void {
@@ -684,7 +756,7 @@ export class Hub implements TeamHost {
     else {
       const old = items[i]
       // Adapters stream output, then close the tool without repeating it.
-      if (old.kind === 'tool' && next.kind === 'tool' && next.output === undefined && old.output) item = { ...next, output: old.output }
+      if (old.kind === 'tool' && next.kind === 'tool') item = { ...next, output: next.output ?? old.output, image: next.image ?? old.image }
       items[i] = item
     }
     if (items.length > TRANSCRIPT_CAP + 200) items.splice(0, items.length - TRANSCRIPT_CAP)

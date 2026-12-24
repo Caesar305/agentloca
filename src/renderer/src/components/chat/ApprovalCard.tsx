@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ClipboardList, FilePen, type LucideIcon, MessageCircleQuestionMark, Terminal, Wrench } from 'lucide-react'
+import { Check, ClipboardList, FilePen, type LucideIcon, MessageCircleQuestionMark, MousePointerClick, Terminal, Wrench } from 'lucide-react'
 import clsx from 'clsx'
 import type { ApprovalAnswer, ApprovalRequest, Question } from '@shared/types'
 import { Diff } from './Diff'
@@ -10,7 +10,8 @@ const ICON: Record<ApprovalRequest['kind'], LucideIcon> = {
   edit: FilePen,
   tool: Wrench,
   plan: ClipboardList,
-  question: MessageCircleQuestionMark
+  question: MessageCircleQuestionMark,
+  control: MousePointerClick
 }
 
 const primary =
@@ -236,6 +237,7 @@ export function ApprovalCard({
               <button type="button" disabled={busy} onClick={() => void answer({ decision: 'allow' })} className={primary}>
                 {plan ? 'Approve' : 'Allow'}
               </button>
+              {req.kind === 'control' && <span className="order-last basis-full text-xs text-ink-600">Ctrl Alt Esc stops it at any time.</span>}
               {req.canRemember && (
                 <button
                   type="button"

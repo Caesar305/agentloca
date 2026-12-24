@@ -21,6 +21,11 @@ export function autonomyOptions(provider: AgentView['provider']): PickerOption[]
   }))
 }
 
+export const CONTROL_OPTIONS: PickerOption[] = [
+  { id: 'off', label: 'No screen control', hint: 'Works with files, commands and the web' },
+  { id: 'on', label: 'Can use my computer', hint: 'Sees your screen and uses your mouse and keyboard. Ctrl Alt Esc stops it.', danger: true }
+]
+
 function Dials({ agent, provider }: { agent: AgentView; provider: ProviderState | undefined }) {
   const models = provider?.models ?? []
   const fallback = models.find((m) => m.isDefault) ?? models[0]
@@ -67,6 +72,12 @@ function Dials({ agent, provider }: { agent: AgentView; provider: ProviderState 
         value={agent.autonomy}
         options={autonomyOptions(agent.provider)}
         onChange={(id) => void update(agent.id, { autonomy: id as Autonomy })}
+      />
+      <Picker
+        label="Screen, mouse and keyboard"
+        value={agent.control ? 'on' : 'off'}
+        options={CONTROL_OPTIONS}
+        onChange={(id) => void update(agent.id, { control: id === 'on' })}
       />
     </>
   )

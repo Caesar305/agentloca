@@ -55,7 +55,16 @@ const DOING: Record<string, string> = {
   Stop: 'Stopping',
   Bring: 'Bringing',
   Message: 'Messaging',
-  Check: 'Checking'
+  Check: 'Checking',
+  Click: 'Clicking',
+  Go: 'Going',
+  Hold: 'Holding',
+  Move: 'Moving',
+  Drag: 'Dragging',
+  Press: 'Pressing',
+  Scroll: 'Scrolling',
+  Type: 'Typing',
+  Zoom: 'Zooming'
 }
 /** "Run npm test" -> "Running npm test". */
 export const doing = (title: string): string => title.replace(/^\w+/, (w) => DOING[w] ?? w)
@@ -90,6 +99,22 @@ export function mcpCard(server: string, tool: string, args: Record<string, unkno
       return { tool: 'agent', title: `Read ${who}'s chat` }
     case 'stop_agent':
       return { tool: 'agent', title: `Stop ${who}` }
+    case 'list_windows':
+      return { tool: 'screen', title: 'Look for open windows' }
+    case 'switch_window':
+      return { tool: 'screen', title: 'Go to a window' }
+    case 'screenshot':
+      return { tool: 'screen', title: args.zoom ? 'Zoom in on the screen' : args.window ? 'Look at a window' : 'Look at the screen' }
+    case 'mouse': {
+      const verb = { double_click: 'Double-click', right_click: 'Right-click', middle_click: 'Middle-click', move: 'Move the mouse', drag: 'Drag with the mouse' }[String(args.action)] ?? 'Click'
+      return { tool: 'screen', title: verb, input }
+    }
+    case 'scroll':
+      return { tool: 'screen', title: `Scroll ${names(args.direction)}`.trim(), input }
+    case 'type_text':
+      return { tool: 'screen', title: `Type ${oneLine(String(args.text ?? ''), 60)}`, input: typeof args.text === 'string' ? args.text : input }
+    case 'press_keys':
+      return { tool: 'screen', title: `${args.hold_ms ? 'Hold' : 'Press'} ${names(args.keys)}`, input }
   }
   return { tool: 'agent', title: words.charAt(0).toUpperCase() + words.slice(1), input: body }
 }

@@ -7,7 +7,7 @@ import { folderName, sameFolder } from '../lib/folders'
 import { freshName } from '../lib/names'
 import { subsOf } from '../lib/team'
 import { Picker } from './Picker'
-import { autonomyOptions } from './chat/Composer'
+import { CONTROL_OPTIONS, autonomyOptions } from './chat/Composer'
 import { ProviderCards, isReady } from './Providers'
 import { Button, Field, Modal, inputClass } from './ui'
 
@@ -36,6 +36,7 @@ export function NewAgentDialog({
   const [model, setModel] = useState<string | null>(settings.lastModel[provider] ?? null)
   const [effort, setEffort] = useState<string | null>(settings.lastEffort[provider] ?? null)
   const [autonomy, setAutonomy] = useState<Autonomy>(lead?.autonomy ?? settings.lastAutonomy)
+  const [control, setControl] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -63,6 +64,7 @@ export function NewAgentDialog({
         model: model && p?.models.some((m) => m.id === model) ? model : null,
         effort: effort && efforts.includes(effort) ? effort : null,
         autonomy,
+        control,
         parentId
       })
       useStore.setState((s) => (s.agents.some((x) => x.id === a.id) ? {} : { agents: [...s.agents, a] }))
@@ -173,6 +175,12 @@ export function NewAgentDialog({
             value={autonomy}
             options={autonomyOptions(provider)}
             onChange={(v) => setAutonomy(v as Autonomy)}
+          />
+          <Picker
+            label="Screen, mouse and keyboard"
+            value={control ? 'on' : 'off'}
+            options={CONTROL_OPTIONS}
+            onChange={(v) => setControl(v === 'on')}
           />
         </div>
 

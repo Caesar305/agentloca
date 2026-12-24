@@ -43,6 +43,7 @@ function newAgent(v: unknown): NewAgent {
     model: optStr(o.model, 'model'),
     effort: optStr(o.effort, 'effort'),
     autonomy: autonomy(o.autonomy),
+    control: o.control === true,
     parentId: optStr(o.parentId, 'lead')
   }
 }
@@ -55,6 +56,7 @@ function agentPatch(v: unknown): AgentPatch {
   if (o.model !== undefined) p.model = optStr(o.model, 'model')
   if (o.effort !== undefined) p.effort = optStr(o.effort, 'effort')
   if (o.autonomy !== undefined) p.autonomy = autonomy(o.autonomy)
+  if (o.control !== undefined) p.control = o.control === true
   if (o.parentId !== undefined) p.parentId = optStr(o.parentId, 'lead')
   return p
 }

@@ -20,10 +20,16 @@ export interface ToolDef {
   annotations?: Record<string, unknown>
 }
 
+/** Pictures go along for the model to look at. */
+export interface ToolReply {
+  text: string
+  images: { data: string; mimeType: string }[]
+}
+
 export interface ToolBox {
   list(agentId: string): ToolDef[]
   /** Throw ToolError for anything the model can fix or should be told. */
-  call(agentId: string, tool: string, args: Record<string, unknown>): Promise<string>
+  call(agentId: string, tool: string, args: Record<string, unknown>): Promise<string | ToolReply>
 }
 
 /** A refusal written for the model: says what is wrong and what to do. */
@@ -91,8 +97,9 @@ export async function startChannelServer(tools: ToolBox): Promise<ChannelServer>
         if (!tools.list(agentId).some((t) => t.name === name)) return fail(-32602, `There is no tool called ${name} for you`)
         const args = params.arguments
         try {
-          const text = await tools.call(agentId, name, args && typeof args === 'object' ? (args as Record<string, unknown>) : {})
-          return ok({ content: [{ type: 'text', text }], isError: false })
+          const said = await tools.call(agentId, name, args && typeof args === 'object' ? (args as Record<string, unknown>) : {})
+          const { text, images } = typeof said === 'string' ? { text: said, images: [] } : said
+          return ok({ content: [{ type: 'text', text }, ...images.map((i) => ({ type: 'image', ...i }))], isError: false })
         } catch (err) {
           if (!(err instanceof ToolError)) console.error(`channel tool ${name} failed`, err)
           return ok({ content: [{ type: 'text', text: (err as Error).message }], isError: true })

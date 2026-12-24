@@ -62,6 +62,7 @@ class FakeHost implements TeamHost {
       model: null,
       effort: null,
       autonomy: 'ask',
+      control: false,
       createdAt: 0,
       lastActiveAt: 0,
       sessionId: null,

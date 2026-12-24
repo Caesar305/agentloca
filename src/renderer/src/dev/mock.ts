@@ -95,6 +95,7 @@ const base = (p: Partial<AgentView> & Pick<AgentView, 'id' | 'name' | 'provider'
   model: null,
   effort: null,
   autonomy: 'ask',
+  control: false,
   createdAt: now - 3 * DAY,
   lastActiveAt: now - HOUR,
   sessionId: null,

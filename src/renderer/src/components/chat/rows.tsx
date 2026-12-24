@@ -13,6 +13,7 @@ import {
   Info,
   ListTodo,
   type LucideIcon,
+  Monitor,
   Plug,
   Search,
   Terminal,
@@ -37,6 +38,7 @@ const ICON: Record<ToolKind, LucideIcon> = {
   search: Search,
   web: Globe,
   agent: Users,
+  screen: Monitor,
   mcp: Plug,
   todo: ListTodo,
   other: Wrench
@@ -287,6 +289,29 @@ function Elapsed({ since }: { since: number }) {
   return ms < 2000 ? null : <span className="tabular-nums">{formatDuration(ms)}</span>
 }
 
+/** What the agent saw. Click for full size. Old pictures get cleaned up. */
+function Picture({ item }: { item: ToolItem }) {
+  const [big, setBig] = useState(false)
+  const [gone, setGone] = useState(false)
+  if (!item.image || gone) return null
+  return (
+    <button
+      type="button"
+      aria-label={big ? 'Make the picture smaller' : 'Make the picture bigger'}
+      onClick={() => setBig(!big)}
+      className="mb-1.5 ml-[22px] mt-1 block max-w-[calc(100%-22px)] overflow-hidden rounded-lg border border-ink-700/40 hover:border-teal-500/60"
+    >
+      <img
+        src={imageSrc(item.image)}
+        alt={`What the agent saw: ${item.title}`}
+        loading="lazy"
+        onError={() => setGone(true)}
+        className={big ? 'block w-full' : 'block max-h-36 w-auto max-w-full'}
+      />
+    </button>
+  )
+}
+
 export const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false)
   const Icon = ICON[item.tool]
@@ -336,6 +361,7 @@ export const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
           )}
         </div>
       )}
+      <Picture item={item} />
     </div>
   )
 })
@@ -350,6 +376,7 @@ function summary(tools: ToolItem[]): string {
   if (n('search')) parts.push(count(n('search'), 'search', 'searches'))
   if (files) parts.push(`edited ${count(files, 'file', 'files')}`)
   if (n('command')) parts.push(`ran ${count(n('command'), 'command', 'commands')}`)
+  if (n('screen')) parts.push(count(n('screen'), 'screen action', 'screen actions'))
   if (n('web')) parts.push(count(n('web'), 'web lookup', 'web lookups'))
   return parts.join(', ')
 }

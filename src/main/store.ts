@@ -1,7 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Agent, Item, ProviderState, QueuedMessage, Settings } from '../shared/types.ts'
+import type { Agent, ImageRef, Item, ProviderState, QueuedMessage, Settings } from '../shared/types.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 
 /** Agent as saved: the public shape plus what must survive a restart. */
@@ -27,6 +27,9 @@ export interface WindowState {
 }
 
 export const TRANSCRIPT_CAP = 2000
+/** Screen pictures kept per agent. They show whatever was on the screen, and
+ *  add up fast. */
+export const PICTURE_CAP = 40
 const WRITE_DELAY_MS = 600
 
 interface Pending {
@@ -50,6 +53,8 @@ export class Store {
   readonly problems: string[] = []
   private readonly pending = new Map<string, Pending>()
   private tmpSeq = 0
+  /** Screen pictures by agent, oldest first. */
+  private readonly pictures = new Map<string, string[]>()
 
   constructor(dir: string) {
     this.dir = dir
@@ -68,6 +73,7 @@ export class Store {
         preview: r.preview ?? '',
         queue: r.queue ?? [],
         running: !!r.running,
+        control: r.control === true,
         parentId: r.parentId ?? null,
         halted: r.halted ?? null
       }))
@@ -95,6 +101,32 @@ export class Store {
     const file = transcriptFile(id)
     this.cancel(file)
     rmSync(join(this.dir, file), { force: true })
+  }
+
+  /** Resolves once it can be shown. The oldest ones make room. */
+  async savePicture(id: string, jpeg: Buffer): Promise<ImageRef> {
+    const mine = this.picturesOf(id)
+    const file = `${pictureName(id)}${Date.now().toString(36)}-${(++this.tmpSeq).toString(36)}.jpg`
+    const path = join(this.attachmentsDir, file)
+    mine.push(file)
+    await writeFile(path, jpeg)
+    // Cleared while it was being written.
+    if (!mine.includes(file)) await rm(path, { force: true })
+    for (const old of mine.splice(0, mine.length - PICTURE_CAP)) await rm(join(this.attachmentsDir, old), { force: true })
+    return { file, path }
+  }
+  deletePictures(id: string): void {
+    for (const file of this.picturesOf(id).splice(0)) rmSync(join(this.attachmentsDir, file), { force: true })
+  }
+  private picturesOf(id: string): string[] {
+    let mine = this.pictures.get(id)
+    if (!mine) {
+      mine = readdirSync(this.attachmentsDir)
+        .filter((f) => f.startsWith(pictureName(id)))
+        .sort()
+      this.pictures.set(id, mine)
+    }
+    return mine
   }
 
   loadProviders(): ProviderState[] {
@@ -192,6 +224,7 @@ export class Store {
   }
 }
 
+const pictureName = (id: string): string => `screen-${id}-`
 const transcriptFile = (id: string): string => join('transcripts', `${id}.json`)
 const isObject = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v)
 

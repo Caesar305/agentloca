@@ -1,7 +1,7 @@
 {
   "name": "agentloca",
   "productName": "AgentLoca",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Run Claude, Codex and Gemini agents side by side on the subscriptions you already pay for.",
   "main": "out/main/index.js",
   "author": "Caesar305",
@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"test/*.test.ts\"",
     "dist": "electron-vite build && electron-builder --win --publish never",
-    "test:clicks": "electron-vite build && node scripts/clicks.mjs dist/clicks"
+    "test:clicks": "electron-vite build && node scripts/clicks.mjs dist/clicks",
+    "test:recover": "electron-vite build && node scripts/recover.mjs dist/recover"
   },
   "build": {
     "appId": "com.agentloca.app",

@@ -5,6 +5,9 @@ import { autoUpdater } from 'electron-updater'
 import type { AgentView, AppEvent } from '../shared/types.ts'
 import { PROVIDER_META } from '../shared/types.ts'
 import { Connections } from './connections.ts'
+import { Banner } from './control/banner.ts'
+import { Control } from './control/control.ts'
+import { WindowsDesktop } from './control/desktop.ts'
 import { childEnv } from './env.ts'
 import type { Attention } from './hub.ts'
 import { Hub } from './hub.ts'
@@ -27,6 +30,8 @@ let hub: Hub
 let store: Store
 let connections: Connections
 let team: TeamPort | null = null
+let control: Control | null = null
+let banner: Banner | null = null
 /** The person already agreed to stop working agents, do not ask twice. */
 let restarting = false
 /** Kept until dismissed; a collected Notification loses its click handler. */
@@ -38,6 +43,7 @@ function emit(e: AppEvent): void {
 
 function showWindow(): void {
   if (!win) return
+  if (win.webContents.isCrashed()) win.webContents.reload()
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -126,7 +132,11 @@ function createWindow(): void {
   w.on('close', (e) => {
     if (!okToStop(w, 'Closing AgentLoca stops them. Their chats are kept and you can pick them back up.', 'Close anyway')) e.preventDefault()
   })
-  w.on('closed', () => (win = null))
+  w.on('closed', () => {
+    win = null
+    // It would keep the app alive as the last open window.
+    banner?.hide()
+  })
 
   const { webContents: wc } = w
   wc.setWindowOpenHandler(({ url }) => {
@@ -166,6 +176,20 @@ function createWindow(): void {
     if (items.length) Menu.buildFromTemplate(items).popup({ window: w })
   })
 
+  // The page can die on its own or be ended from outside, which leaves a black
+  // window. The agents live in this process, so a reload brings everything back.
+  // If it keeps dying, stop: opening AgentLoca again tries once more.
+  let deaths: number[] = []
+  wc.on('render-process-gone', (_e, { reason }) => {
+    if (reason === 'clean-exit') return
+    const now = Date.now()
+    deaths = [...deaths.filter((t) => now - t < 60_000), now]
+    if (deaths.length > 3) return
+    setTimeout(() => {
+      if (!w.isDestroyed() && wc.isCrashed()) wc.reload()
+    }, 250)
+  })
+
   const dev = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && dev) void w.loadURL(dev)
   else void w.loadFile(join(__dirname, '../renderer/index.html'))
@@ -192,6 +216,8 @@ function shutDown(): void {
   if (closed || !hub) return
   closed = true
   connections.dispose()
+  banner?.hide()
+  control?.dispose()
   hub.dispose()
   team?.close()
   store.flush()
@@ -218,8 +244,14 @@ else {
       recheck: (id) => connections.check(id),
       usage: (id, windows) => connections.setUsage(id, windows)
     })
+    const stopControl = (): void => void control?.stopAll().catch((err) => console.error('could not stop computer control', err))
+    const bar = (banner = new Banner(stopControl))
+    control = new Control(hub, new WindowsDesktop(app.getPath('userData')), {
+      changed: (who) => (who ? bar.show(who.name) : bar.hide())
+    })
+    hub.attachControl(control)
     try {
-      team = await startTeam(hub, join(app.getPath('userData'), 'channel'))
+      team = await startTeam(hub, join(app.getPath('userData'), 'channel'), control)
       hub.attachTeam(team)
     } catch (err) {
       // Everyone still works alone, which beats not starting at all.
