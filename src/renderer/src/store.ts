@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AgentView, AppEvent, ImageRef, Item, ProviderId, ProviderState, Settings } from '@shared/types'
+import type { AgentView, AppEvent, ImageRef, Item, ProviderId, ProviderState, Settings, UpdateState } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/types'
 
 export interface Draft {
@@ -14,6 +14,7 @@ interface State {
   ready: boolean
   version: string
   homeDir: string
+  update: UpdateState
   agents: AgentView[]
   providers: ProviderState[]
   settings: Settings
@@ -63,6 +64,7 @@ export const useStore = create<State>((set, get) => ({
   ready: false,
   version: '',
   homeDir: '',
+  update: { status: 'off', version: null },
   agents: [],
   providers: [],
   settings: DEFAULT_SETTINGS,
@@ -108,6 +110,9 @@ export const useStore = create<State>((set, get) => ({
           break
         case 'settings':
           set({ settings: e.settings })
+          break
+        case 'update':
+          set({ update: e.update })
           break
         case 'open-agent':
           get().open(e.id)

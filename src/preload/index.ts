@@ -32,7 +32,9 @@ const api: LocaApi = {
   refreshProviders: call('refreshProviders'),
   installProvider: call('installProvider'),
   connectProvider: call('connectProvider'),
-  updateSettings: call('updateSettings')
+  updateSettings: call('updateSettings'),
+  checkForUpdate: call('checkForUpdate'),
+  installUpdate: call('installUpdate')
 }
 
 contextBridge.exposeInMainWorld('loca', api)

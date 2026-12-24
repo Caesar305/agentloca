@@ -456,7 +456,8 @@ export function installMock(): void {
       providers: structuredClone(providers),
       settings,
       homeDir: 'C:\\Users\\you',
-      version: '0.1.0-mock'
+      version: '0.1.0-mock',
+      update: { status: 'ready', version: '0.2.0' }
     }),
     onEvent(cb) {
       listeners.add(cb)
@@ -520,7 +521,9 @@ export function installMock(): void {
     async updateSettings(p) {
       settings = { ...settings, ...p }
       emit({ type: 'settings', settings })
-    }
+    },
+    checkForUpdate: async () => {},
+    installUpdate: async () => {}
   }
   window.loca = api
 }

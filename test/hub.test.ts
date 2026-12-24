@@ -588,7 +588,11 @@ test('store: background saves land, bad files are kept, deletes stay deleted', a
   assert.deepEqual(again.agents, [])
   assert.match(again.problems[0], /agents\.json could not be read/)
   assert.ok(readdirSync(dir).some((f) => f.endsWith('.bad')))
-  assert.ok(!readdirSync(join(dir, 'transcripts')).some((f) => f.endsWith('.tmp')))
+  // A write that was under way when the file was deleted cleans up once it ends.
+  const litter = (): boolean => readdirSync(join(dir, 'transcripts')).some((f) => f.endsWith('.tmp'))
+  for (let i = 0; i < 100 && litter(); i++) await sleep(20)
+  assert.ok(!litter())
+  assert.equal(existsSync(file), false, 'and does not bring it back')
 })
 
 test('child environment', () => {

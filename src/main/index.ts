@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, Menu, Notification, protocol, screen } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import type { AgentView, AppEvent } from '../shared/types.ts'
 import { PROVIDER_META } from '../shared/types.ts'
 import { Connections } from './connections.ts'
@@ -13,6 +14,7 @@ import type { WindowState } from './store.ts'
 import { Store } from './store.ts'
 import { startTeam } from './team.ts'
 import type { TeamPort } from './team-contract.ts'
+import { Updates } from './updater.ts'
 
 const testDir = process.env.AGENTLOCA_USER_DATA
 if (testDir) app.setPath('userData', resolve(testDir))
@@ -25,6 +27,8 @@ let hub: Hub
 let store: Store
 let connections: Connections
 let team: TeamPort | null = null
+/** The person already agreed to stop working agents, do not ask twice. */
+let restarting = false
 /** Kept until dismissed; a collected Notification loses its click handler. */
 const toasts = new Set<Notification>()
 
@@ -72,6 +76,21 @@ function startBounds(saved: WindowState | null): { x?: number; y?: number; width
   return onScreen ? { x, y, ...size } : size
 }
 
+/** Ask before stopping agents mid-turn. */
+function okToStop(w: BrowserWindow, detail: string, go: string): boolean {
+  const n = hub.workingCount()
+  if (!n || restarting || testDir) return true
+  const choice = dialog.showMessageBoxSync(w, {
+    type: 'question',
+    message: n === 1 ? 'One agent is still working.' : `${n} agents are still working.`,
+    detail,
+    buttons: [go, 'Keep working'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  return choice === 0
+}
+
 function createWindow(): void {
   const saved = store.loadWindow()
   const w = new BrowserWindow({
@@ -105,17 +124,7 @@ function createWindow(): void {
   })
   w.on('blur', () => hub.setFocused(false))
   w.on('close', (e) => {
-    const n = hub.workingCount()
-    if (!n || testDir) return
-    const choice = dialog.showMessageBoxSync(w, {
-      type: 'question',
-      message: n === 1 ? 'One agent is still working.' : `${n} agents are still working.`,
-      detail: 'Closing AgentLoca stops them. Their chats are kept and you can pick them back up.',
-      buttons: ['Close anyway', 'Keep working'],
-      defaultId: 1,
-      cancelId: 1
-    })
-    if (choice !== 0) e.preventDefault()
+    if (!okToStop(w, 'Closing AgentLoca stops them. Their chats are kept and you can pick them back up.', 'Close anyway')) e.preventDefault()
   })
   w.on('closed', () => (win = null))
 
@@ -217,12 +226,24 @@ else {
       store.problems.push(`Agents cannot message each other this time: ${(err as Error).message}`)
     }
     serveAttachments()
-    registerIpc({ win: () => win, hub, connections, store })
+    const updates = new Updates({
+      // A test run must never replace the installed app.
+      backend: app.isPackaged && !testDir ? autoUpdater : null,
+      emit: (update) => emit({ type: 'update', update }),
+      mayRestart: () => {
+        if (!win || !okToStop(win, 'Restarting to update stops them. Their chats are kept and you can pick them back up.', 'Restart anyway')) return false
+        // The installer starts before this app is gone, so save now.
+        store.flush()
+        return (restarting = true)
+      }
+    })
+    registerIpc({ win: () => win, hub, connections, store, updates })
     createWindow()
     // Windows is logging off: no quit events after this.
     win?.on('session-end', shutDown)
     if (store.problems.length)
       void dialog.showMessageBox({ type: 'warning', message: 'AgentLoca started with a problem.', detail: store.problems.join('\n\n') })
     void connections.refresh()
+    updates.start()
   })
 }

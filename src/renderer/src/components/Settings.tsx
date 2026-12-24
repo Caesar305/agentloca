@@ -1,14 +1,33 @@
 import { RefreshCw } from 'lucide-react'
+import type { UpdateState } from '@shared/types'
 import { PROVIDER_META } from '@shared/types'
 import { useStore } from '../store'
 import { Eyes } from './Eyes'
 import { ProviderAction, isReady, providerLine } from './Providers'
 import { IconButton, Modal, Toggle } from './ui'
 
+function updateLine({ status, version }: UpdateState): string {
+  switch (status) {
+    case 'off':
+      return ''
+    case 'checking':
+      return 'Checking for updates'
+    case 'current':
+      return 'Up to date'
+    case 'downloading':
+      return `Downloading ${version}`
+    case 'ready':
+      return `${version} is ready and goes in when you close the app`
+    case 'error':
+      return 'Could not get updates. It tries again later.'
+  }
+}
+
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const providers = useStore((s) => s.providers)
   const settings = useStore((s) => s.settings)
   const version = useStore((s) => s.version)
+  const update = useStore((s) => s.update)
   return (
     <Modal title="Settings" onClose={onClose}>
       <div className="flex items-center justify-between">
@@ -51,7 +70,30 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           hint="When an agent finishes or needs you and you're looking at something else."
         />
       </div>
-      <p className="mt-4 text-xs text-ink-600">AgentLoca {version}</p>
+      <div className="mt-4 flex h-7 items-center gap-3 text-xs text-ink-600">
+        <span role="status" className="min-w-0 flex-1 truncate">
+          AgentLoca {version}
+          {update.status !== 'off' && `. ${updateLine(update)}`}
+        </span>
+        {(update.status === 'current' || update.status === 'error') && (
+          <button
+            type="button"
+            onClick={() => void window.loca.checkForUpdate()}
+            className="h-7 rounded-md px-2 font-medium text-teal-400 hover:bg-ink-800"
+          >
+            Check for updates
+          </button>
+        )}
+        {update.status === 'ready' && (
+          <button
+            type="button"
+            onClick={() => void window.loca.installUpdate()}
+            className="h-7 rounded-md px-2 font-medium text-teal-400 hover:bg-ink-800"
+          >
+            Restart now
+          </button>
+        )}
+      </div>
     </Modal>
   )
 }

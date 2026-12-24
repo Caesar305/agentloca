@@ -89,7 +89,11 @@ export function Toggle({
   )
 }
 
-/** Native <dialog>: focus trap, Esc and inert background come for free. */
+/**
+ * Native <dialog>: focus trap, Esc and inert background come for free.
+ * `no-drag` is not optional: Windows gives clicks to a drag area even when a
+ * dialog covers it. scripts/clicks.mjs checks this.
+ */
 export function Modal({
   title,
   onClose,
@@ -120,7 +124,7 @@ export function Modal({
       onMouseDown={(e) => {
         if (e.target === ref.current) onClose()
       }}
-      className="m-auto max-h-[88vh] max-w-[calc(100vw-48px)] overflow-visible rounded-2xl border border-ink-700/40 bg-ink-900 p-0 text-ink-400 shadow-modal backdrop:bg-black/65"
+      className="no-drag m-auto max-h-[88vh] max-w-[calc(100vw-48px)] overflow-visible rounded-2xl border border-ink-700/40 bg-ink-900 p-0 text-ink-400 shadow-modal backdrop:bg-black/65"
       style={{ width }}
     >
       <div className="flex max-h-[88vh] flex-col">
@@ -238,7 +242,7 @@ export function Menu({ label, trigger, items }: { label: string; trigger: React.
             role="menu"
             onKeyDown={move}
             style={pos}
-            className="fixed z-50 min-w-48 rounded-xl border border-ink-700/40 bg-ink-850 p-1 shadow-modal"
+            className="no-drag fixed z-50 min-w-48 rounded-xl border border-ink-700/40 bg-ink-850 p-1 shadow-modal"
           >
             {items.map((it) => (
               <button

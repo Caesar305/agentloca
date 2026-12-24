@@ -1,0 +1,39 @@
+# Push a tag like v0.1.2 and this tests, builds and publishes that version.
+# Installed apps pick it up from the release within a few hours.
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Pinned by commit: whatever runs here ends up on people's PCs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tag has to match package.json
+        run: |
+          $v = "v$((Get-Content package.json -Raw | ConvertFrom-Json).version)"
+          if ($v -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but package.json says $v" }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      # Uploads to a draft and publishes last, so no app sees half a release.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:GITHUB_REF_NAME.Substring(1)
+          gh release create $env:GITHUB_REF_NAME --verify-tag --generate-notes --title "AgentLoca $v" "dist/AgentLoca-Setup-$v.exe" "dist/AgentLoca-Setup-$v.exe.blockmap" dist/latest.yml
+          exit $LASTEXITCODE

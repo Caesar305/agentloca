@@ -62,6 +62,19 @@ Agents reach each other through a small MCP server inside the app. It listens on
 
 Chats live in `%APPDATA%\AgentLoca` as plain JSON on this PC.
 
+## Updates
+
+The installed app looks for a new version when it starts and every 4 hours, and downloads it in the background. It goes in when you close the app, or right away with **Restart to update**. It never restarts by itself, and it asks first if agents are working. Settings shows where it stands.
+
+To ship a version:
+
+```powershell
+npm version patch            # bumps package.json, commits and tags
+git push --follow-tags
+```
+
+GitHub then runs the tests, builds the installer and publishes the release (`.github/workflows/release.yml`). Apps read releases without signing in, so the repo has to stay public for updates to work.
+
 ## Limits worth knowing
 
 - Gemini's CLI can't ask for permission when another app drives it. On **Ask first** it only reads and plans. Pick **Auto-edit** or **Full send** to let it work.
@@ -73,5 +86,7 @@ Chats live in `%APPDATA%\AgentLoca` as plain JSON on this PC.
 ```powershell
 npm test             # adapters and hub against scripted CLIs, no tokens spent
 npm run typecheck
+npm run test:clicks  # can a real mouse reach every button
+npm run build; node scripts/update.mjs C:\some\empty\folder  # a throwaway copy installs, updates itself and is removed
 npm run build; node scripts/e2e.mjs C:\some\empty\folder   # the real app with your real logins
 ```

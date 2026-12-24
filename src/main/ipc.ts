@@ -8,6 +8,7 @@ import { AUTONOMY_META, PROVIDER_IDS } from '../shared/types.ts'
 import type { Connections } from './connections.ts'
 import type { Hub } from './hub.ts'
 import type { Store } from './store.ts'
+import type { Updates } from './updater.ts'
 
 export const ATTACHMENT = /^[\w-]+\.(png|jpg|gif|webp)$/
 const IMAGE_EXT: Record<string, string> = {
@@ -96,8 +97,8 @@ export function openWeb(url: string): void {
 
 // ─── Handlers ──────────────────────────────────────────────────────────────
 
-export function registerIpc(deps: { win: () => BrowserWindow | null; hub: Hub; connections: Connections; store: Store }): void {
-  const { win, hub, connections, store } = deps
+export function registerIpc(deps: { win: () => BrowserWindow | null; hub: Hub; connections: Connections; store: Store; updates: Updates }): void {
+  const { win, hub, connections, store, updates } = deps
 
   const handle = (name: string, fn: (...args: unknown[]) => unknown): void => {
     ipcMain.handle(`loca:${name}`, (e: IpcMainInvokeEvent, ...args: unknown[]) => {
@@ -121,7 +122,8 @@ export function registerIpc(deps: { win: () => BrowserWindow | null; hub: Hub; c
       providers: connections.list(),
       settings: store.settings,
       homeDir: app.getPath('home'),
-      version: app.getVersion()
+      version: app.getVersion(),
+      update: updates.state
     })
   )
   handle('transcript', (id) => hub.transcript(str(id, 'agent')))
@@ -176,4 +178,6 @@ export function registerIpc(deps: { win: () => BrowserWindow | null; hub: Hub; c
   handle('installProvider', (id) => connections.install(providerId(id)))
   handle('connectProvider', (id) => connections.connect(providerId(id)))
   handle('updateSettings', (patch) => hub.updateSettings(settingsPatch(patch)))
+  handle('checkForUpdate', () => updates.check())
+  handle('installUpdate', () => updates.restart())
 }

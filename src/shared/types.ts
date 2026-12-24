@@ -221,12 +221,20 @@ export interface NewAgent {
 }
 export type AgentPatch = Partial<Pick<Agent, 'name' | 'cwd' | 'model' | 'effort' | 'autonomy' | 'parentId'>>
 
+/** The app's own updates. `version` is the new one, while there is one. */
+export interface UpdateState {
+  /** off = this copy cannot update itself, e.g. running from source. */
+  status: 'off' | 'checking' | 'current' | 'downloading' | 'ready' | 'error'
+  version: string | null
+}
+
 export interface Boot {
   agents: AgentView[]
   providers: ProviderState[]
   settings: Settings
   homeDir: string
   version: string
+  update: UpdateState
 }
 
 export type AppEvent =
@@ -239,6 +247,7 @@ export type AppEvent =
   | { type: 'transcript-reset'; agentId: string }
   | { type: 'provider'; provider: ProviderState }
   | { type: 'settings'; settings: Settings }
+  | { type: 'update'; update: UpdateState }
   /** A notification was clicked. */
   | { type: 'open-agent'; id: string }
 
@@ -277,6 +286,9 @@ export interface LocaApi {
   /** Opens a terminal running the vendor's own login. */
   connectProvider(id: ProviderId): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
+  checkForUpdate(): Promise<void>
+  /** Restart into the downloaded version. Asks first if agents are working. */
+  installUpdate(): Promise<void>
 }
 
 /** Sub-agents one lead can have. */

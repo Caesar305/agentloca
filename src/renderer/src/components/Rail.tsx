@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Plus, Settings2 } from 'lucide-react'
+import { Plus, RotateCw, Settings2 } from 'lucide-react'
 import type { AgentView, ProviderState } from '@shared/types'
 import { PROVIDER_META } from '@shared/types'
 import { useStore } from '../store'
@@ -101,6 +101,7 @@ export function Rail() {
   const currentId = useStore((s) => s.currentId)
   const view = useStore((s) => s.settings.view)
   const setDialog = useStore((s) => s.setDialog)
+  const update = useStore((s) => s.update)
   return (
     <nav aria-label="Agents" className="flex w-[264px] flex-shrink-0 flex-col border-r border-ink-700/25 bg-ink-900">
       <div className="drag flex h-12 items-center gap-2.5 px-5">
@@ -117,6 +118,18 @@ export function Rail() {
           <AgentRow key={a.id} agent={a} index={i} active={view === 'focus' && a.id === currentId} />
         ))}
       </div>
+      {update.status === 'ready' && (
+        <div className="p-3 pt-2">
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => void window.loca.installUpdate()}
+            title={`Version ${update.version} is ready. It also goes in when you close AgentLoca.`}
+          >
+            <RotateCw size={14} /> Restart to update
+          </Button>
+        </div>
+      )}
       <div className="flex items-end gap-1 border-t border-ink-700/25 p-2">
         <div className="min-w-0 flex-1">
           {providers.map((p) => (
