@@ -1,7 +1,7 @@
 {
   "name": "agentloca",
   "productName": "AgentLoca",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Run Claude, Codex and Gemini agents side by side on the subscriptions you already pay for.",
   "main": "out/main/index.js",
   "author": "Caesar305",

@@ -47,14 +47,14 @@ function toRows(items: Item[], live: boolean): Row[] {
   return rows
 }
 
-function RowView({ row, agentId }: { row: Row; agentId: string }) {
+function RowView({ row, next, agentId }: { row: Row; next: Row | undefined; agentId: string }) {
   if ('steps' in row) return <StackRow steps={row.steps} />
   const it = row.item
   switch (it.kind) {
     case 'user':
       return <UserRow item={it} />
     case 'text':
-      return <TextRow item={it} agentId={agentId} />
+      return <TextRow item={it} agentId={agentId} stamp={!(next && 'item' in next && next.item.kind === 'turn')} />
     case 'thinking':
       return <ThinkingRow item={it} />
     case 'tool':
@@ -184,7 +184,7 @@ export function Transcript({ agentId, compact = false }: { agentId: string; comp
               key={row.key}
               className={clsx('chat-row', i > 0 && (tight(row) && tight(shown[i - 1]) ? 'pt-1' : compact ? 'pt-2.5' : 'pt-4'))}
             >
-              <RowView row={row} agentId={agentId} />
+              <RowView row={row} next={shown[i + 1]} agentId={agentId} />
             </div>
           ))}
           {agent?.status === 'working' && (

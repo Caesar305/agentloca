@@ -25,7 +25,7 @@ import clsx from 'clsx'
 import type { NoticeItem, Sender, TextItem, ThinkingItem, ToolItem, ToolKind, TurnItem, UserItem } from '@shared/types'
 import { PROVIDER_META } from '@shared/types'
 import { useStore } from '@/store'
-import { formatDuration, useNow } from '@/lib/time'
+import { dateTime, formatDuration, fullDateTime, useNow } from '@/lib/time'
 import { Popover } from '../Picker'
 import { Diff } from './Diff'
 import { imageSrc } from './files'
@@ -52,6 +52,17 @@ const Chevron = ({ open }: { open: boolean }) => (
   />
 )
 
+/** When it was said. Hover for the weekday and the seconds. */
+const Stamp = ({ ts, className }: { ts: number; className?: string }) => (
+  <time
+    dateTime={new Date(ts).toISOString()}
+    title={fullDateTime(ts)}
+    className={clsx('shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-600', className)}
+  >
+    {dateTime(ts)}
+  </time>
+)
+
 // ─── You ───────────────────────────────────────────────────────────────────
 
 const LONG = 1400
@@ -64,19 +75,22 @@ const TeammateRow = memo(function TeammateRow({ item, from }: { item: UserItem; 
   const [open, setOpen] = useState(false)
   return (
     <div className="max-w-[92%] rounded-xl border border-ink-700/40 px-3.5 py-2">
-      <div className="mb-1 text-xs text-ink-600">
-        From{' '}
-        {known ? (
-          <button
-            type="button"
-            onClick={() => useStore.getState().open(from.agentId)}
-            className="text-teal-400 hover:underline"
-          >
-            {from.name}
-          </button>
-        ) : (
-          from.name
-        )}
+      <div className="mb-1 flex items-baseline justify-between gap-4 text-xs text-ink-600">
+        <span className="min-w-0 truncate">
+          From{' '}
+          {known ? (
+            <button
+              type="button"
+              onClick={() => useStore.getState().open(from.agentId)}
+              className="text-teal-400 hover:underline"
+            >
+              {from.name}
+            </button>
+          ) : (
+            from.name
+          )}
+        </span>
+        <Stamp ts={item.ts} />
       </div>
       <div className={clsx(long && !open && 'max-h-60 overflow-hidden')}>
         <Markdown text={item.text} />
@@ -95,7 +109,7 @@ export const UserRow = memo(function UserRow({ item }: { item: UserItem }) {
   const [open, setOpen] = useState(false)
   if (item.from) return <TeammateRow item={item} from={item.from} />
   return (
-    <div className="flex justify-end">
+    <div className="flex flex-col items-end">
       <div className="max-w-[85%] rounded-xl bg-ink-850 px-3.5 py-2 text-ink-300">
         {!!item.images?.length && (
           <div className="mb-1.5 mt-0.5 flex flex-wrap gap-1.5">
@@ -123,6 +137,7 @@ export const UserRow = memo(function UserRow({ item }: { item: UserItem }) {
           </button>
         )}
       </div>
+      <Stamp ts={item.ts} className="mr-1 mt-1" />
     </div>
   )
 })
@@ -201,7 +216,8 @@ function SendTo({ agentId, text, onOpen }: { agentId: string; text: string; onOp
   )
 }
 
-export const TextRow = memo(function TextRow({ item, agentId }: { item: TextItem; agentId: string }) {
+/** `stamp` false when the line right below already gives the time. */
+export const TextRow = memo(function TextRow({ item, agentId, stamp }: { item: TextItem; agentId: string; stamp: boolean }) {
   const [copied, setCopied] = useState(false)
   const [menu, setMenu] = useState(false)
   return (
@@ -232,6 +248,7 @@ export const TextRow = memo(function TextRow({ item, agentId }: { item: TextItem
           <SendTo agentId={agentId} text={item.text} onOpen={setMenu} />
         </div>
       )}
+      {stamp && !item.streaming && item.text.trim() && <Stamp ts={item.ts} className="mt-1 block" />}
     </div>
   )
 })
@@ -323,6 +340,7 @@ export const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }) {
       <button
         type="button"
         disabled={!expandable}
+        title={fullDateTime(item.ts)}
         aria-expanded={expandable ? open : undefined}
         onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-2 rounded-md py-0.5 text-left text-ink-500 enabled:hover:text-ink-300"
@@ -423,7 +441,8 @@ export const NoticeRow = memo(function NoticeRow({ item }: { item: NoticeItem })
       className={clsx('flex gap-2 text-[13px]', item.level === 'error' ? 'text-bad' : 'text-ink-500')}
     >
       <Icon size={14} aria-hidden className="mt-[3px] shrink-0" />
-      <span className="selectable whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
+      <span className="selectable min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
+      <Stamp ts={item.ts} className="mt-0.5" />
     </div>
   )
 })
@@ -437,6 +456,7 @@ export const TurnRow = memo(function TurnRow({ item }: { item: TurnItem }) {
         {OUTCOME[item.outcome]} {formatDuration(item.durationMs)}
       </span>
       <span className="h-px flex-1 bg-ink-700/25" />
+      <Stamp ts={item.ts} />
     </div>
   )
 })

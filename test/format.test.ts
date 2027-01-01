@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream'
 import { it } from 'node:test'
 import { cap, showPath, unifiedDiff } from '../src/main/providers/format.ts'
 import { readLines } from '../src/main/providers/proc.ts'
+import { dateTime } from '../src/renderer/src/lib/time.ts'
 
 it('diffs edits, new files and deletions', () => {
   const before = Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join('\n')
@@ -38,4 +39,13 @@ it('shows paths relative to the project', () => {
   assert.equal(showPath('C:\\code\\app', 'C:\\code\\app\\src\\a.ts'), 'src/a.ts')
   assert.equal(showPath('C:\\code\\app', 'D:\\other\\b.ts'), 'D:\\other\\b.ts')
   assert.equal(showPath('C:\\code\\app', undefined), 'file')
+})
+
+it('stamps messages with date and time, and the year once it is another one', () => {
+  const at = new Date(2026, 11, 31, 21, 25).getTime()
+  const sameYear = dateTime(at, new Date(2026, 11, 31, 23).getTime())
+  assert.match(sameYear, /31/)
+  assert.match(sameYear, /25/)
+  assert.doesNotMatch(sameYear, /2026/)
+  assert.match(dateTime(at, new Date(2027, 0, 1).getTime()), /2026/)
 })

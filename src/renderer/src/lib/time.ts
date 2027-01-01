@@ -10,6 +10,16 @@ export function formatDuration(ms: number): string {
   return min % 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${Math.floor(min / 60)}h`
 }
 
+/** "Jan 1, 8:32 AM", with the year once it is not this one. */
+export function dateTime(ts: number, now = Date.now()): string {
+  const d = new Date(ts)
+  const year = d.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric'
+  return d.toLocaleString([], { month: 'short', day: 'numeric', year, hour: 'numeric', minute: '2-digit' })
+}
+
+/** "Friday, January 1, 2027 at 8:32:53 AM", for hovering. */
+export const fullDateTime = (ts: number): string => new Date(ts).toLocaleString([], { dateStyle: 'full', timeStyle: 'medium' })
+
 /** "now", "4m", "3h", "2d". */
 export function timeAgo(ts: number, now = Date.now()): string {
   const min = Math.floor((now - ts) / 60_000)

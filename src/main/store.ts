@@ -47,7 +47,9 @@ interface Pending {
   dead: boolean
 }
 
-/** Plain JSON files under userData. Every write is tmp + rename. */
+/** Plain JSON files under userData. Every write is tmp + rename, flushed to the
+ *  disk in between: without that, a PC that crashes right after the rename can
+ *  come back with a file of zeros in place of the old one. */
 export class Store {
   readonly dir: string
   readonly attachmentsDir: string
@@ -155,7 +157,7 @@ export class Store {
       const path = join(this.dir, file)
       const tmp = this.tmpName(path)
       try {
-        writeFileSync(tmp, JSON.stringify(p.value()))
+        writeFileSync(tmp, JSON.stringify(p.value()), { flush: true })
         renameOver(tmp, path)
       } catch (err) {
         rmSync(tmp, { force: true })
@@ -199,7 +201,7 @@ export class Store {
     const tmp = this.tmpName(path)
     try {
       mkdirSync(dirname(path), { recursive: true })
-      await writeFile(tmp, JSON.stringify(p.value()))
+      await writeFile(tmp, JSON.stringify(p.value()), { flush: true })
       if (p.dead || rev < p.landed) {
         rmSync(tmp, { force: true })
         return
