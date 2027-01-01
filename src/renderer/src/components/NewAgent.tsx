@@ -103,7 +103,7 @@ export function NewAgentDialog({
             label="Works in"
             hint={
               roommates.length > 0
-                ? `${roommates.map((a) => a.name).join(', ')} ${roommates.length === 1 ? 'works' : 'work'} here too, so they can edit the same files.`
+                ? `${roommates.length > 8 ? `${roommates.length} agents` : roommates.map((a) => a.name).join(', ')} ${roommates.length === 1 ? 'works' : 'work'} here too, so they can edit the same files.`
                 : undefined
             }
           >

@@ -10,7 +10,7 @@ import { Hub } from '../src/main/hub.ts'
 import type { Adapter, AdapterHost, AdapterOptions, ProviderModule } from '../src/main/providers/adapter.ts'
 import { Store } from '../src/main/store.ts'
 import type { Delivery, TeamHost, TeamPort } from '../src/main/team-contract.ts'
-import { startTeam, TURN_LIMIT, MESSAGE_LIMIT } from '../src/main/team.ts'
+import { messageLimit, startTeam, turnLimit } from '../src/main/team.ts'
 import type { AgentView, Item, NewAgent, ProviderId, ProviderState, Sender } from '../src/shared/types.ts'
 import { MAX_TEAM } from '../src/shared/types.ts'
 
@@ -212,7 +212,7 @@ test('the token decides who is asking', async (t) => {
   const forLead = (await use(port, lead, 'list_agents')).text
   assert.match(forLead, /- Ana \(you, lead\): claude, working: Reading/)
   assert.match(forLead, /- Beto: codex, waiting for the user/)
-  assert.match(forLead, /bring in 7 more/)
+  assert.match(forLead, new RegExp(`bring in ${MAX_TEAM - 1} more`))
   assert.match(forLead, /- claude: claude-big \(default\), thinking low\/high; claude-small/)
   assert.match(forLead, /- gemini: not available, not installed/)
   const forSub = (await use(port, sub, 'list_agents')).text
@@ -391,8 +391,8 @@ test('agents cannot keep each other going without the person', async (t) => {
     port.turnEnded(beto.id, 'done', { agentId: lead.id, name: 'Ana' }, 'You are welcome!')
     await tick()
   }
-  assert.equal(rounds, TURN_LIMIT / 2)
-  assert.deepEqual(host.notices, [`Ana warn: Paused after ${TURN_LIMIT} automatic turns. Write anything here to let the team continue.`])
+  assert.equal(rounds, turnLimit(2) / 2)
+  assert.deepEqual(host.notices, [`Ana warn: Paused after ${turnLimit(2)} automatic turns. Write anything here to let the team continue.`])
 
   // Busy agents are not handed anything that would start one more turn.
   caro.status = 'working'
@@ -421,7 +421,7 @@ test('two busy agents cannot chat forever inside their turns', async (t) => {
   const { host, port } = await setup(t)
   const lead = host.add('Ana', { status: 'working' })
   host.add('Beto', { parentId: lead.id, status: 'working' })
-  for (let i = 0; i < MESSAGE_LIMIT; i++) assert.equal((await use(port, lead, 'send_message', { to: 'Beto', text: 'hm' })).refused, false)
+  for (let i = 0; i < messageLimit(1); i++) assert.equal((await use(port, lead, 'send_message', { to: 'Beto', text: 'hm' })).refused, false)
   const r = await use(port, lead, 'send_message', { to: 'Beto', text: 'hm' })
   assert.ok(r.refused)
   assert.match(r.text, /which is the limit/)
@@ -434,8 +434,25 @@ test('waiting messages for a busy agent count as one more turn', async (t) => {
   const lead = host.add('Ana', { status: 'working' })
   const gem = host.add('Gem', { parentId: lead.id, status: 'working' })
   host.cannotSteer.add(gem.id)
-  for (let i = 0; i < TURN_LIMIT + 5; i++) assert.match((await use(port, lead, 'send_message', { to: 'Gem', text: 'x' })).text, /busy/)
+  for (let i = 0; i < turnLimit(1) + 5; i++) assert.match((await use(port, lead, 'send_message', { to: 'Gem', text: 'x' })).text, /busy/)
   assert.equal(host.notices.length, 0)
+})
+
+test('a hundred agents all get to work and report before the team pauses', async (t) => {
+  const { host, port, dir } = await setup(t)
+  const lead = host.add('Ana', { cwd: dir, status: 'working' })
+  for (let i = 0; i < 100; i++) assert.equal((await use(port, lead, 'spawn_agent', { name: `N${i}`, brain: 'claude', task: 'x' })).refused, false)
+  lead.status = 'idle'
+  for (const sub of host.list.filter((a) => a.parentId)) {
+    lead.status = sub.status = 'idle'
+    port.turnEnded(sub.id, 'done', { agentId: lead.id, name: 'Ana' }, 'Did it.')
+  }
+  await tick()
+  assert.equal(host.sent.filter((s) => s.to === 'Ana' && s.wake).length, 100)
+  assert.match((await use(port, lead, 'send_message', { to: 'all', text: 'Round two' })).text, /N99 is starting/)
+  assert.deepEqual(host.notices, [])
+  // Nobody needs a hundred names in their system prompt.
+  for (const a of host.list.slice(0, 2)) assert.match(port.channelFor(a.id).instructions(), /N11 \(Claude\).*and \d\d more, see list_agents/)
 })
 
 test('instructions fit the role an agent has right now', async (t) => {

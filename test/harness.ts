@@ -23,6 +23,8 @@ export class Rig {
   readonly approvals: Req[] = []
   readonly gone: string[] = []
   readonly turns: string[] = []
+  /** Was something still running in the background as each turn ended? */
+  readonly leftRunning: boolean[] = []
   readonly exits: (string | null)[] = []
   readonly activity: string[] = []
   usage: UsageWindow[] = []
@@ -58,7 +60,10 @@ export class Rig {
         else throw new Error(`delta for unknown item ${id}`)
       },
       turnStarted: () => void this.started++,
-      turnEnded: (o) => void this.turns.push(o),
+      turnEnded: (o) => {
+        this.leftRunning.push(!!this.adapter.background)
+        this.turns.push(o)
+      },
       approval: (r) => void this.approvals.push(r),
       approvalGone: (id) => void this.gone.push(id),
       session: (id) => void (this.session = id),
@@ -99,7 +104,7 @@ export class Rig {
   close(): void {
     open.delete(this)
     this.adapter.dispose()
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }
 

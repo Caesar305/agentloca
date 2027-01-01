@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { freemem, homedir } from 'node:os'
 import { resolve } from 'node:path'
 import type {
   AgentPatch,
@@ -23,6 +23,7 @@ import type {
 } from '../shared/types.ts'
 import { MAX_TEAM, PROVIDER_META } from '../shared/types.ts'
 import type { Adapter, AdapterHost, ProviderModule } from './providers/adapter.ts'
+import { killTogether } from './providers/proc.ts'
 import type { AgentRecord, Store } from './store.ts'
 import { TRANSCRIPT_CAP } from './store.ts'
 import type { ControlHost } from './control/control.ts'
@@ -44,6 +45,8 @@ export interface HubDeps {
   /** Test hooks. */
   deltaMs?: number
   stopGraceMs?: number
+  freeMemory?(): number
+  roomMs?: number
 }
 
 /** Everything live about one agent. */
@@ -89,6 +92,19 @@ interface Runtime {
   resyncUntil: number
 }
 
+/**
+ * Every agent at work is a CLI process of 200 MB and up, plus its MCP servers.
+ * A hundred at once is more than most PCs have, so past the first few a new one
+ * starts only while there is memory for it. Otherwise an idle agent's process
+ * makes way (it resumes when it is next needed), or the new one waits.
+ */
+const ALWAYS_FIT = 8
+const PROCESS_BYTES = 400 * 1024 ** 2
+/** Left for everything else on the PC. */
+const SPARE_BYTES = 2 * 1024 ** 3
+/** How long a new process takes to show up in the free memory. */
+const SETTLE_MS = 15_000
+
 const TOOL_OUTPUT_CAP = 64_000
 const TRUNCATED = '\n… output cut here …'
 
@@ -103,6 +119,11 @@ export class Hub implements TeamHost, ControlHost {
   /** Requests the app itself made, by id. The rest belong to a CLI. */
   private readonly ours = new Map<string, (a: ApprovalAnswer) => void>()
   private readonly rts = new Map<string, Runtime>()
+  /** Turns waiting for memory, oldest first. Their messages stay queued. */
+  private readonly waiting = new Set<Runtime>()
+  private roomTimer: NodeJS.Timeout | null = null
+  /** When the latest processes were started. */
+  private starts: number[] = []
   private visible = new Set<string>()
   private focused = true
 
@@ -246,6 +267,7 @@ export class Hub implements TeamHost, ControlHost {
     this.dropAdapter(rt)
     if (rt.deltaTimer) clearTimeout(rt.deltaTimer)
     rt.epoch++
+    this.waiting.delete(rt)
     this.rts.delete(id)
     this.d.store.agents.splice(this.d.store.agents.indexOf(rt.rec), 1)
     this.d.store.saveAgents()
@@ -255,7 +277,9 @@ export class Hub implements TeamHost, ControlHost {
     this.control?.forget(id)
     this.d.emit({ type: 'agent-removed', id })
     this.team?.forget(id)
-    for (const sub of this.subsOf(id)) this.update(sub.rec.id, { parentId: null })
+    killTogether(() => {
+      for (const sub of this.subsOf(id)) this.update(sub.rec.id, { parentId: null })
+    })
   }
 
   clearChat(id: string): void {
@@ -294,10 +318,12 @@ export class Hub implements TeamHost, ControlHost {
     this.d.emit({ type: 'settings', settings: this.d.store.settings })
     if (patch.subscriptionOnly !== undefined && patch.subscriptionOnly !== before.subscriptionOnly) {
       // The CLIs read their environment once, at start.
-      for (const rt of this.rts.values()) {
-        if (rt.running) rt.recycle = true
-        else this.dropAdapter(rt)
-      }
+      killTogether(() => {
+        for (const rt of this.rts.values()) {
+          if (rt.running) rt.recycle = true
+          else this.dropAdapter(rt)
+        }
+      })
     }
   }
 
@@ -346,7 +372,9 @@ export class Hub implements TeamHost, ControlHost {
   unqueue(id: string, queueId: string): void {
     const rt = this.need(id)
     rt.rec.queue = rt.rec.queue.filter((q) => q.id !== queueId)
-    this.touch(rt)
+    // Nothing left to start for.
+    if (!rt.rec.queue.length && this.waiting.has(rt)) this.endTurn(rt, 'stopped')
+    else this.touch(rt)
   }
 
   /** The person pressed Stop: teammates cannot start this agent again. */
@@ -446,10 +474,14 @@ export class Hub implements TeamHost, ControlHost {
 
   /** App quit: kill every process tree. Interrupted turns are settled on the next launch. */
   dispose(): void {
-    for (const rt of this.rts.values()) {
-      if (rt.deltaTimer) clearTimeout(rt.deltaTimer)
-      this.dropAdapter(rt)
-    }
+    if (this.roomTimer) clearTimeout(this.roomTimer)
+    this.waiting.clear()
+    killTogether(() => {
+      for (const rt of this.rts.values()) {
+        if (rt.deltaTimer) clearTimeout(rt.deltaTimer)
+        this.dropAdapter(rt)
+      }
+    })
   }
 
   // ─── Delivery ────────────────────────────────────────────────────────────
@@ -457,15 +489,17 @@ export class Hub implements TeamHost, ControlHost {
   /** Hand waiting messages to the CLI, if now is the time. */
   private async pump(rt: Runtime): Promise<void> {
     const { rec } = rt
-    const wait = rt.paused || rt.delivering || rt.stopping || (rt.running && (rt.noSteer || !rt.adapter?.canSteer))
+    const starts = !rt.running || this.waiting.has(rt)
+    const wait = rt.paused || rt.delivering || rt.stopping || (!starts && (rt.noSteer || !rt.adapter?.canSteer))
     if (wait || !rec.queue.length) return this.touch(rt)
 
     const batch = rec.queue
+    rt.lastBy = batch.every((q) => q.from) ? (batch.at(-1)!.from ?? null) : null
+    if (starts && !rt.adapter && !this.mayStart(rt)) return this.waitForRoom(rt)
+    this.waiting.delete(rt)
     rec.queue = []
     rt.delivering = true
     rt.exitDuringDelivery = null
-    rt.lastBy = batch.every((q) => q.from) ? (batch.at(-1)!.from ?? null) : null
-    const starts = !rt.running
     if (starts) {
       this.beginTurn(rt)
       rt.activity = 'Starting'
@@ -526,6 +560,54 @@ export class Hub implements TeamHost, ControlHost {
     if (exit) this.onExit(rt, exit.error)
     this.touch(rt)
     if (rec.queue.length && !rt.paused) await this.pump(rt)
+  }
+
+  /** Is it this agent's turn to start a process, and is there memory for it? */
+  private mayStart(rt: Runtime): boolean {
+    return this.firstInLine(rt) === rt && this.makeRoom(rt)
+  }
+
+  /** You before the agents, and leads before those who report to them. */
+  private firstInLine(also?: Runtime): Runtime | undefined {
+    const line = [...new Set(also ? [...this.waiting, also] : this.waiting)]
+    return line.find((x) => !x.lastBy) ?? line.find((x) => !x.rec.parentId) ?? line[0]
+  }
+
+  private makeRoom(rt: Runtime): boolean {
+    const now = Date.now()
+    this.starts = this.starts.filter((at) => now - at < SETTLE_MS)
+    const free = (this.d.freeMemory ?? freemem)() - this.starts.length * PROCESS_BYTES
+    const holders = [...this.rts.values()].filter((x) => x !== rt && (x.adapter || x.delivering))
+    if (holders.length >= ALWAYS_FIT && free < SPARE_BYTES + PROCESS_BYTES) {
+      const idle = holders
+        .filter((x) => !x.running && !x.delivering && !x.adapter?.background)
+        .sort((a, b) => Number(!a.rec.parentId) - Number(!b.rec.parentId) || a.rec.lastActiveAt - b.rec.lastActiveAt)[0]
+      if (idle) killTogether(() => this.dropAdapter(idle), false)
+      else if (holders.filter((x) => x.running).length >= ALWAYS_FIT) return false
+    }
+    this.starts.push(now)
+    return true
+  }
+
+  /** Counts as working: it goes ahead by itself, and Stop calls it off. */
+  private waitForRoom(rt: Runtime): void {
+    if (!this.waiting.has(rt)) this.beginTurn(rt)
+    this.waiting.add(rt)
+    rt.startedBy = rt.lastBy
+    rt.activity = 'Waiting for free memory'
+    this.touch(rt)
+    this.watchForRoom()
+  }
+
+  private watchForRoom(): void {
+    this.roomTimer ??= setTimeout(() => {
+      this.roomTimer = null
+      for (let next = this.firstInLine(); next; next = this.firstInLine()) {
+        void this.pump(next)
+        if (this.waiting.has(next)) break
+      }
+      if (this.waiting.size) this.watchForRoom()
+    }, this.d.roomMs ?? 1000)
   }
 
   private async connect(rt: Runtime, calledOff: () => boolean): Promise<Adapter> {
@@ -645,6 +727,7 @@ export class Hub implements TeamHost, ControlHost {
   }
 
   private idle(rt: Runtime, failed: boolean): void {
+    this.waiting.delete(rt)
     rt.running = false
     rt.rec.running = false
     rt.stopping = false

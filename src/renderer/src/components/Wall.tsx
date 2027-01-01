@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Maximize2, Send } from 'lucide-react'
 import type { AgentView } from '@shared/types'
@@ -9,16 +9,37 @@ import { AgentMenu, EditableName } from './Header'
 import { Eyes, moodOf } from './Eyes'
 import { Button, IconButton } from './ui'
 
-function Tile({ agent }: { agent: AgentView }) {
-  const lead = useStore((s) => s.agents.find((a) => a.id === agent.parentId)?.name)
+/** Tiles drawn straight away. The rest follow as they come near. */
+const FIRST_TILES = 9
+
+const Tile = memo(function Tile({ agent, index }: { agent: AgentView; index: number }) {
+  const tile = useRef<HTMLElement>(null)
+  const [near, setNear] = useState(index < FIRST_TILES)
+  // A chat costs the same to keep up to date whether or not you can see it.
+  useEffect(() => {
+    const el = tile.current!
+    const seen = new IntersectionObserver((es) => setNear(es.at(-1)!.isIntersecting), { root: el.parentElement, rootMargin: '400px 0px' })
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [])
   return (
     <section
+      ref={tile}
       aria-label={agent.name}
       className={clsx(
         'flex min-h-[300px] min-w-0 flex-col overflow-hidden rounded-xl border bg-ink-900',
         agent.approvals.length ? 'border-wait/60' : 'border-ink-700/25'
       )}
     >
+      {near && <TileBody agent={agent} />}
+    </section>
+  )
+})
+
+function TileBody({ agent }: { agent: AgentView }) {
+  const lead = useStore((s) => s.agents.find((a) => a.id === agent.parentId)?.name)
+  return (
+    <>
       <div className="flex h-11 flex-shrink-0 items-center gap-2.5 border-b border-ink-700/25 pr-2 pl-3">
         <Eyes provider={agent.provider} mood={moodOf(agent)} seed={agent.id} width={28} />
         <EditableName agent={agent} className="max-w-[45%] flex-shrink-0 text-sm" />
@@ -41,7 +62,7 @@ function Tile({ agent }: { agent: AgentView }) {
       <div className="p-2">
         <Composer agentId={agent.id} compact />
       </div>
-    </section>
+    </>
   )
 }
 
@@ -109,8 +130,8 @@ export function Wall() {
         className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-4 pb-3"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: n <= cols * 2 ? 'minmax(300px, 1fr)' : '380px' }}
       >
-        {agents.map((a) => (
-          <Tile key={a.id} agent={a} />
+        {agents.map((a, i) => (
+          <Tile key={a.id} agent={a} index={i} />
         ))}
       </div>
       {n > 1 && <Broadcast agents={agents} />}

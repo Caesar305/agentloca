@@ -159,6 +159,7 @@ describe('claude', { concurrency: 6, timeout: 30_000 }, () => {
     const r = new Rig(claude, fake('claude'))
     await r.adapter.send('background', [])
     await r.turnsDone(2)
+    assert.deepEqual(r.leftRunning, [true, false])
     assert.equal(r.started, 2)
     r.close()
   })

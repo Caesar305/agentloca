@@ -168,9 +168,12 @@ async function runTurn(text, m) {
     await msg.say('thinking', 'Let me think')
     await msg.say('text', 'Hello there, ünïcode friend')
   }
+  const background = words.includes('background')
+  if (background) out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash' }] })
   done()
-  if (words.includes('background')) {
+  if (background) {
     await sleep(20)
+    out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
     await runTurn('hi')
   }
 }

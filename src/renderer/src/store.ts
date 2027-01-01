@@ -39,6 +39,11 @@ const loading = new Set<string>()
 /** Events that arrive while a transcript is loading, replayed onto it after. */
 const early = new Map<string, AppEvent[]>()
 
+/** Status updates on their way in. A big team sends hundreds a second, and each
+ *  one on its own would redraw every list that shows agents. */
+const updates = new Map<string, AgentView>()
+const UPDATE_MS = 50
+
 function applyToItems(list: Item[], e: AppEvent): Item[] {
   if (e.type === 'item') {
     const i = list.findLastIndex((x) => x.id === e.item.id)
@@ -78,13 +83,17 @@ export const useStore = create<State>((set, get) => ({
     window.loca.onEvent((e) => {
       switch (e.type) {
         case 'agent':
-          set((s) => {
-            const i = s.agents.findIndex((a) => a.id === e.agent.id)
-            if (i < 0) return { agents: [...s.agents, e.agent] }
-            const agents = s.agents.slice()
-            agents[i] = e.agent
-            return { agents }
-          })
+          // A new one goes in right away: whoever made it wants to open it.
+          if (!get().agents.some((a) => a.id === e.agent.id)) {
+            set((s) => ({ agents: [...s.agents, e.agent] }))
+            break
+          }
+          if (!updates.size)
+            setTimeout(() => {
+              set((s) => ({ agents: s.agents.map((a) => updates.get(a.id) ?? a) }))
+              updates.clear()
+            }, UPDATE_MS)
+          updates.set(e.agent.id, e.agent)
           break
         case 'agent-removed':
           set((s) => {

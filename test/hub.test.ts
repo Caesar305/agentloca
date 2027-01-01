@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +10,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { childEnv } from '../src/main/env.ts'
 import { Hub, previewOf } from '../src/main/hub.ts'
 import type { Adapter, AdapterHost, AdapterOptions, ProviderModule } from '../src/main/providers/adapter.ts'
+import { killTogether, killTreeSync } from '../src/main/providers/proc.ts'
 import { Store } from '../src/main/store.ts'
 import type { AgentView, AppEvent, ApprovalAnswer, Item, NewAgent, ProviderId, ProviderState } from '../src/shared/types.ts'
+import { MAX_TEAM } from '../src/shared/types.ts'
 
 class FakeAdapter implements Adapter {
   canSteer = true
@@ -18,6 +22,7 @@ class FakeAdapter implements Adapter {
   configured: unknown[] = []
   interrupts = 0
   disposed = false
+  background = false
   onSend: () => void | Promise<void> = () => this.host.turnStarted()
   onInterrupt: () => void | Promise<void> = () => this.host.turnEnded('stopped')
   opts: AdapterOptions
@@ -45,7 +50,9 @@ class FakeAdapter implements Adapter {
   }
 }
 
-function setup(t: TestContext, prep: (a: FakeAdapter) => void = () => {}, dir = mkdtempSync(join(tmpdir(), 'loca-'))) {
+const GB = 1024 ** 3
+
+function setup(t: TestContext, prep: (a: FakeAdapter) => void = () => {}, dir = mkdtempSync(join(tmpdir(), 'loca-')), pc = { free: 64 * GB }) {
   const events: AppEvent[] = []
   const notes: string[] = []
   const made: FakeAdapter[] = []
@@ -86,7 +93,9 @@ function setup(t: TestContext, prep: (a: FakeAdapter) => void = () => {}, dir = 
     emit: (e) => events.push(structuredClone(e)),
     notify: (a, kind) => notes.push(`${a.name}:${kind}`),
     deltaMs: 5,
-    stopGraceMs: 40
+    stopGraceMs: 40,
+    freeMemory: () => pc.free,
+    roomMs: 5
   })
   t.after(() => {
     hub.dispose()
@@ -540,8 +549,8 @@ test('team: shape rules, and removing a lead frees its agents', async (t) => {
   const other = hub.create(input).id
   assert.throws(() => hub.update(other, { parentId: other }), /itself/)
   assert.throws(() => hub.update(lead, { parentId: other }), /leads its own team/)
-  for (let i = 1; i < 8; i++) hub.create({ ...input, parentId: lead })
-  assert.throws(() => hub.create({ ...input, parentId: lead }), /already has 8/)
+  for (let i = 1; i < MAX_TEAM; i++) hub.create({ ...input, parentId: lead })
+  assert.throws(() => hub.create({ ...input, parentId: lead }), new RegExp(`already has ${MAX_TEAM}`))
   hub.remove(lead)
   assert.deepEqual(forgot, [lead])
   assert.ok(hub.agents().every((a) => a.parentId === null))
@@ -617,4 +626,109 @@ test('child environment', () => {
 
 test('preview is one plain line', () => {
   assert.equal(previewOf('# Title\n\nDid it.\n- **last** [thing](http://x)\n'), 'last thing')
+})
+
+// ─── A hundred agents ──────────────────────────────────────────────────────
+
+/** A lead with a hundred agents, everyone just given something to do. */
+async function crowd(t: TestContext, free: number) {
+  const pc = { free }
+  const s = setup(t, undefined, undefined, pc)
+  const lead = s.hub.create({ ...s.input, name: 'Ana' }).id
+  const subs = Array.from({ length: 100 }, (_, i) => s.hub.create({ ...s.input, name: `N${i}`, parentId: lead }).id)
+  const from = { agentId: lead, name: 'Ana' }
+  const went = await Promise.all(subs.map((id) => s.hub.deliver(id, `task for ${s.now(id).name}`, from, true)))
+  const live = (): number => s.made.filter((a) => !a.disposed).length
+  const waiting = (): string[] => s.hub.agents().filter((a) => a.activity === 'Waiting for free memory').map((a) => a.id)
+  return { ...s, pc, lead, subs, from, went, live, waiting }
+}
+
+test('a hundred agents run at once when the PC has the memory', async (t) => {
+  const { hub, input, lead, live, went } = await crowd(t, 64 * GB)
+  assert.equal(live(), 100)
+  assert.ok(went.every((w) => w === 'now'))
+  assert.throws(() => hub.create({ ...input, parentId: lead }), new RegExp(`already has ${MAX_TEAM} agents`))
+})
+
+test('a burst of starts is counted before it shows in the free memory', async (t) => {
+  const { live, waiting } = await crowd(t, 8 * GB)
+  assert.ok(live() > 8 && live() < 20, `${live()} started`)
+  assert.equal(live() + waiting().length, 100)
+})
+
+test('short on memory, eight run and the rest take over from those who finish', async (t) => {
+  const { hub, made, live, waiting, went, now, subs, lead } = await crowd(t, GB)
+  assert.equal(live(), 8)
+  assert.equal(waiting().length, 92)
+  assert.equal(went.filter((w) => w === 'queued').length, 92)
+  assert.equal(now(subs[50]).status, 'working')
+  assert.equal(now(subs[50]).queue.length, 1, 'kept where a restart finds it')
+
+  // You go first, whoever was waiting before.
+  await hub.send(lead, 'How is it going?')
+  assert.equal(now(lead).activity, 'Waiting for free memory')
+  made[0].host.session('s0')
+  made[0].host.turnEnded('done')
+  await sleep(20)
+  assert.ok(made[0].disposed, 'its process made way')
+  assert.deepEqual(made[8].sent, ['How is it going?'])
+
+  // Everyone gets a turn, never more than eight at a time.
+  for (let i = 1; i < made.length; i++) {
+    made[i].host.turnEnded('done')
+    if (waiting().length) for (const end = Date.now() + 2000; made.length === i + 8 && Date.now() < end; ) await sleep(1)
+    assert.ok(live() <= 8, `${live()} at once`)
+  }
+  assert.equal(made.length, 101)
+  assert.deepEqual(new Set(made.map((a) => a.sent.length)), new Set([1]))
+  assert.ok(subs.every((id) => now(id).status === 'idle' && !now(id).queue.length))
+
+  // One that made way picks its conversation back up.
+  await hub.send(subs[0], 'And now?')
+  assert.equal(made.at(-1)!.opts.sessionId, 's0')
+})
+
+test('an idle agent with something still running keeps its process', async (t) => {
+  const { made, waiting } = await crowd(t, GB)
+  made[0].background = true
+  made[0].host.turnEnded('done')
+  await sleep(20)
+  assert.equal(made[0].disposed, false)
+  assert.equal(waiting().length, 91, 'seven at work leave room for one more')
+})
+
+test('waiting for memory: stop keeps the message, taking it back ends the wait, more memory ends it for all', async (t) => {
+  const { hub, pc, subs, now, waiting, live, kinds } = await crowd(t, GB)
+  const [a, b, c] = subs.slice(-3)
+  await hub.halt(a)
+  assert.equal(now(a).status, 'idle')
+  assert.equal(now(a).queue.length, 1)
+  hub.unqueue(b, now(b).queue[0].id)
+  assert.equal(now(b).status, 'idle')
+  assert.deepEqual(kinds(b), ['turn:stopped'])
+  hub.remove(c)
+  assert.equal(waiting().length, 92 - 3)
+
+  pc.free = 64 * GB
+  await sleep(30)
+  assert.equal(waiting().length, 0)
+  assert.equal(live(), 97)
+  assert.equal(now(a).queue.length, 1, 'stopped means stopped')
+})
+
+test('closing the app while agents wait loses no message', async (t) => {
+  const { hub, store, dir, subs } = await crowd(t, GB)
+  hub.dispose()
+  store.flush()
+  const again = setup(t, undefined, dir)
+  assert.deepEqual(again.now(subs[99]).queue.map((q) => q.text), ['task for N99'])
+  assert.equal(again.now(subs[99]).status, 'idle')
+})
+
+test('many processes are ended in one go', async () => {
+  const kids = Array.from({ length: 3 }, () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e3)'], { stdio: 'ignore' }))
+  const gone = Promise.all(kids.map((k) => once(k, 'exit')))
+  await Promise.all(kids.map((k) => once(k, 'spawn')))
+  killTogether(() => kids.forEach((k) => killTreeSync(k.pid)))
+  await gone
 })

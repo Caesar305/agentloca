@@ -175,6 +175,9 @@ class CodexAdapter implements Adapter {
   /** What the thread started with, to go back to when a pick is cleared. */
   private defaults: { model: string | null; effort: string | null } = { model: null, effort: null }
   private lastError = ''
+  /** Commands still running. One left open when its turn ends is a background
+   *  terminal, and completes whenever it exits. */
+  private readonly commands = new Set<string>()
   private readonly texts = new Map<string, { kind: 'text' | 'thinking'; ts: number; part: number }>()
   private readonly approvals = new Map<string, PendingApproval>()
   /** Exact commands allowed for this session, for requests where Codex offers
@@ -185,6 +188,10 @@ class CodexAdapter implements Adapter {
     this.opts = { ...opts }
     this.host = host
     this.cards = new ToolCards(host)
+  }
+
+  get background(): boolean {
+    return this.commands.size > 0
   }
 
   async send(text: string, images: ImageRef[]): Promise<void> {
@@ -367,6 +374,7 @@ class CodexAdapter implements Adapter {
     this.stopping = false
     if (this.stopTimer) clearTimeout(this.stopTimer)
     this.stopTimer = null
+    this.commands.clear()
     this.texts.clear()
     this.dropApprovals()
   }
@@ -517,6 +525,8 @@ class CodexAdapter implements Adapter {
         return
       }
       case 'commandExecution':
+        if (done) this.commands.delete(id)
+        else this.commands.add(id)
         if (!known) this.cards.start(id, describeCommand(cwd, item))
         if (done) settle(item.aggregatedOutput ?? '')
         return

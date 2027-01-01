@@ -88,6 +88,15 @@ describe('codex', { concurrency: 6, timeout: 30_000 }, () => {
     r.close()
   })
 
+  it('knows when a command outlives its turn', async () => {
+    const r = new Rig(codex, fake('codex'))
+    await r.adapter.send('server', [])
+    await r.turnsDone(1)
+    assert.deepEqual(r.leftRunning, [true])
+    await r.until('the command to exit', () => !r.adapter.background)
+    r.close()
+  })
+
   it('survives a crash mid-turn and resumes the thread', async () => {
     const r = new Rig(codex, fake('codex'))
     await r.adapter.send('crash', [])

@@ -137,7 +137,7 @@ export function AgentMenu({ agent }: { agent: AgentView }) {
         <Confirm
           title={`Remove ${agent.name}?`}
           body={`This stops the agent and deletes its chat from AgentLoca. Files it changed stay as they are.${
-            subs.length ? ` ${subs.map((a) => a.name).join(', ')} will carry on without a lead.` : ''
+            subs.length ? ` ${subs.length > 8 ? `Its ${subs.length} agents` : subs.map((a) => a.name).join(', ')} will carry on without a lead.` : ''
           }`}
           action="Remove agent"
           onConfirm={() => void window.loca.removeAgent(agent.id)}

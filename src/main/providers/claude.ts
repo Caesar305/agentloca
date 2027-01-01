@@ -192,6 +192,7 @@ interface PendingApproval {
 
 class ClaudeAdapter implements Adapter {
   readonly canSteer = true
+  background = false
   private readonly opts: AdapterOptions
   private readonly host: AdapterHost
   private readonly cards: ToolCards
@@ -374,6 +375,7 @@ class ClaudeAdapter implements Adapter {
   /** Forget the process; whatever it still says is ignored. */
   private detach(): void {
     this.child = null
+    this.background = false
     this.inTurn = false
     this.stopping = false
     if (this.stopTimer) clearTimeout(this.stopTimer)
@@ -461,7 +463,8 @@ class ClaudeAdapter implements Adapter {
       }
       // Also fires when a background task wakes Claude up on its own.
       this.beginTurn()
-    } else if (m.subtype === 'status' && m.status === 'compacting') this.host.activity('Compacting the conversation')
+    } else if (m.subtype === 'background_tasks_changed') this.background = m.tasks?.length > 0
+    else if (m.subtype === 'status' && m.status === 'compacting') this.host.activity('Compacting the conversation')
     else if (m.subtype === 'compact_boundary')
       notice(this.host, 'info', 'The conversation got long, so Claude summarized the earlier part.')
     else if (m.subtype === 'api_retry') {

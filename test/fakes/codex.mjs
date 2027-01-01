@@ -128,6 +128,10 @@ async function run(text) {
     await say('Working on it')
     while (!turn.steers.length) if ((await Promise.race([turn.halted.then(() => 'stop'), sleep(5)])) === 'stop') return end('interrupted')
     await say(`Heard: ${turn.steers.join(' ')}`)
+  } else if (text.includes('server')) {
+    const item = { type: 'commandExecution', id: 'exec-2', command: 'npm run dev', processId: '7', status: 'inProgress', commandActions: [] }
+    note('item/started', { item })
+    setTimeout(() => note('item/completed', { item: { ...item, status: 'completed', exitCode: 0 } }), 40)
   } else if (text.includes('crash')) {
     note('item/started', { item: { type: 'commandExecution', id: 'exec-9', command: 'npm test', status: 'inProgress', commandActions: [] } })
     process.stderr.write('panic: out of cheese\n')

@@ -298,7 +298,7 @@ export interface LocaApi {
 }
 
 /** Sub-agents one lead can have. */
-export const MAX_TEAM = 8
+export const MAX_TEAM = 100
 
 export const DEFAULT_SETTINGS: Settings = {
   subscriptionOnly: true,

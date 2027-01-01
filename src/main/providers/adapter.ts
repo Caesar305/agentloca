@@ -70,6 +70,9 @@ export interface Adapter {
   /** True when send() during a turn reaches that same turn. When false the hub
    *  queues the message until turnEnded. */
   readonly canSteer: boolean
+  /** Something it started outlives its turn (a dev server, a watcher). Ending
+   *  the process would end that too. */
+  readonly background?: boolean
   /** Start the process if needed, then start a turn or steer the running one.
    *  Rejects when the message could not be delivered. */
   send(text: string, images: ImageRef[]): Promise<void>

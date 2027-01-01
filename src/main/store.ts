@@ -31,6 +31,10 @@ export const TRANSCRIPT_CAP = 2000
  *  add up fast. */
 export const PICTURE_CAP = 40
 const WRITE_DELAY_MS = 600
+/** With more files than this changing at once, each one is saved less often.
+ *  Saving a chat rewrites all of it, so a hundred at full pace would take a
+ *  third of the main thread. */
+const WRITES_AT_FULL_PACE = 8
 
 interface Pending {
   value: () => unknown
@@ -185,7 +189,7 @@ export class Store {
     p.rev++
     this.pending.set(file, p)
     // Not reset on every change: a chat that streams for an hour still saves.
-    p.timer ??= setTimeout(() => void this.writeNow(file, p), WRITE_DELAY_MS)
+    p.timer ??= setTimeout(() => void this.writeNow(file, p), WRITE_DELAY_MS * Math.max(1, this.pending.size / WRITES_AT_FULL_PACE))
   }
 
   private async writeNow(file: string, p: Pending): Promise<void> {

@@ -75,8 +75,28 @@ export function killTree(pid: number | undefined): void {
  *  kill would race the parent exiting and leave grandchildren behind. */
 export function killTreeSync(pid: number | undefined): void {
   if (!pid) return
-  if (WIN) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, timeout: 5000 })
+  if (together) together.push(pid)
+  else if (WIN) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, timeout: 5000 })
   else killPosix(pid)
+}
+
+let together: number[] | null = null
+
+/** One taskkill takes 0.4 s, for one process or for many. So everything that
+ *  `fn` ends with killTreeSync() goes in a single call. With wait false it does
+ *  not block either, which is fine as long as the app stays open. */
+export function killTogether(fn: () => void, wait = true): void {
+  if (together) return fn()
+  const pids: number[] = (together = [])
+  try {
+    fn()
+  } finally {
+    together = null
+    const args = ['/T', '/F', ...pids.flatMap((pid) => ['/PID', String(pid)])]
+    if (!WIN) pids.forEach(killPosix)
+    else if (pids.length && wait) spawnSync('taskkill', args, { windowsHide: true, timeout: 20_000 })
+    else if (pids.length) execFile('taskkill', args, { windowsHide: true }, () => {})
+  }
 }
 
 function killPosix(pid: number): void {

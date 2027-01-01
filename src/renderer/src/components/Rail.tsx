@@ -1,3 +1,4 @@
+import { memo, useEffect, useRef } from 'react'
 import clsx from 'clsx'
 import { Plus, RotateCw, Settings2 } from 'lucide-react'
 import type { AgentView, ProviderState } from '@shared/types'
@@ -14,15 +15,21 @@ function subline(a: AgentView): { text: string; tone: string } {
   return { text: a.preview || 'Ready', tone: a.unread ? 'text-ink-400' : 'text-ink-600' }
 }
 
-function AgentRow({ agent, index, active }: { agent: AgentView; index: number; active: boolean }) {
+const AgentRow = memo(function AgentRow({ agent, index, active }: { agent: AgentView; index: number; active: boolean }) {
   const sub = subline(agent)
+  const row = useRef<HTMLButtonElement>(null)
+  // Opened from the team strip or a link, it can be far down the list.
+  useEffect(() => {
+    if (active) row.current?.scrollIntoView({ block: 'nearest' })
+  }, [active])
   return (
     <button
+      ref={row}
       type="button"
       aria-current={active}
       onClick={() => useStore.getState().open(agent.id)}
       className={clsx(
-        'group relative flex w-full items-center rounded-xl text-left transition-colors',
+        'group offscreen-idle relative flex w-full items-center rounded-xl text-left transition-colors',
         agent.parentId ? 'gap-2.5 py-1.5 pr-3 pl-9' : 'gap-3 px-3 py-2.5',
         active ? 'bg-ink-800' : 'hover:bg-ink-850'
       )}
@@ -49,7 +56,7 @@ function AgentRow({ agent, index, active }: { agent: AgentView; index: number; a
       </span>
     </button>
   )
-}
+})
 
 function resetText(at: number | null): string {
   if (!at) return ''

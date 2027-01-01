@@ -17,11 +17,12 @@ import { type ToolBox, type ToolDef, ToolError, startChannelServer } from './tea
  * - Messages are counted too. Two agents that are both mid-turn can talk
  *   without starting a turn, so the first count alone would miss them.
  * - A sub-agent's message to everyone wakes nobody, or one "all" would set off
- *   eight replies to all.
+ *   a reply to all from every teammate.
  */
 
-export const TURN_LIMIT = 40
-export const MESSAGE_LIMIT = 150
+/** Both grow with the team: each agent needs a few turns to get anything done. */
+export const turnLimit = (agents: number): number => Math.max(40, agents * 5)
+export const messageLimit = (agents: number): number => Math.max(150, agents * 15)
 const TEXT_CAP = 50_000
 const CHAT_CAP = 8_000
 
@@ -44,8 +45,9 @@ interface Budget {
   later: { toId: string; text: string; from: Sender }[]
 }
 
-/** `paused` = the limit held it back. */
-type Posted = 'started' | 'reading' | 'queued' | 'held' | 'paused'
+/** `waiting` = it starts once the PC has memory for it, `paused` = the limit
+ *  held it back. */
+type Posted = 'started' | 'waiting' | 'reading' | 'queued' | 'held' | 'paused'
 
 const str = (description: string, extra: object = {}): object => ({ type: 'string', description, ...extra })
 const tool = (name: string, title: string, description: string, properties: object, required: string[], readOnly = false): ToolDef => ({
@@ -299,6 +301,7 @@ class Team implements ToolBox {
       throw new ToolError(`${name} is on your team but could not start: ${(err as Error).message} Once that is fixed, give it the task with send_message.`)
     }
     if (how === 'paused') return `${name} is on your team, but ${PAUSED(name)}`
+    if (how === 'waiting') return `${name} (${brain}) is on your team and has the task. ${WAITING} Its final answer comes to you by itself, so do not wait for it.`
     return `${name} (${brain}) is working on it in ${cwd}. Its final answer comes to you by itself. When you have nothing else to do, end your turn instead of waiting.`
   }
 
@@ -311,11 +314,11 @@ class Team implements ToolBox {
     if (!targets.length) throw new ToolError('Nobody else is on your team yet.')
 
     const budget = this.budget(me)
-    if (budget.messages + targets.length > MESSAGE_LIMIT)
+    if (budget.messages + targets.length > messageLimit(this.team(me).length - 1))
       throw new ToolError(`Your team has sent ${budget.messages} messages since the user last wrote, which is the limit. Do not send more. Finish with what you have and end your turn.`)
     budget.messages += targets.length
 
-    // One agent telling everyone something is news, not eight new jobs.
+    // One agent telling everyone something is news, not a new job for each.
     const wake = !everyone || !me.parentId
     const from = { agentId: me.id, name: me.name }
     const results = await Promise.all(
@@ -379,10 +382,10 @@ class Team implements ToolBox {
       return how === 'now' ? 'reading' : how
     }
 
-    if (budget.turns >= TURN_LIMIT) {
+    if (budget.turns >= turnLimit(this.team(target).length - 1)) {
       if (!budget.warned) {
         budget.warned = true
-        this.host.notice(target.parentId ?? target.id, 'warn', `Paused after ${TURN_LIMIT} automatic turns. Write anything here to let the team continue.`)
+        this.host.notice(target.parentId ?? target.id, 'warn', `Paused after ${budget.turns} automatic turns. Write anything here to let the team continue.`)
       }
       if (wasBusy) budget.later.push({ toId, text, from })
       else {
@@ -401,6 +404,7 @@ class Team implements ToolBox {
       budget.nextTurn.add(toId)
       budget.turns++
     }
+    if (how === 'queued' && !wasBusy) return 'waiting'
     return how === 'now' ? (wasBusy ? 'reading' : 'started') : how
   }
 
@@ -464,12 +468,15 @@ class Team implements ToolBox {
 // ─── Wording ───────────────────────────────────────────────────────────────
 
 const PAUSED = (name: string): string =>
-  `the team has run ${TURN_LIMIT} turns on its own, so ${name} reads this after the user writes again. Do not send more. End your turn.`
+  `the team has run too many turns on its own, so ${name} reads this after the user writes again. Do not send more. End your turn.`
+const WAITING = 'This PC is short on memory right now, so it starts by itself as soon as another agent is done.'
 
 function outcome(name: string, how: Posted, wake: boolean): string {
   switch (how) {
     case 'started':
       return `${name} is starting on it.`
+    case 'waiting':
+      return `${name} has it. ${WAITING}`
     case 'reading':
       return `${name} is reading it now.`
     case 'queued':

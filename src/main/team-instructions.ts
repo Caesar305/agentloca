@@ -21,6 +21,7 @@ const HOW_TO_LEAD = `- Bring agents in with spawn_agent for work that splits int
 - They cannot see this chat. Give each one a complete task: the goal, the files, the constraints, and what to report back.
 - Agents in the same folder edit the same files. Split the work so that no two of them touch the same file.
 - Do not poll, sleep or keep checking on them. Finish what you can do yourself, then end your turn. You are woken when a report or a message arrives.
+- With more than a few agents, ask each for a short report and have the details written to files: every report lands in your chat.
 - Each agent's final answer comes to you by itself. Check it before you rely on it, and tell the user what came of it. Do not reply just to say thanks: a message starts another turn.`
 
 export function teamInstructions(me: AgentView, team: AgentView[]): string {
@@ -61,8 +62,12 @@ ${TRUST}`
   }
 }
 
-const roster = (me: AgentView, team: AgentView[]): string =>
-  team
-    .filter((a) => a.id !== me.id)
-    .map((a) => `${a.name} (${brainName(a)})`)
-    .join(', ')
+/** Names on a big team that go into every member's system prompt. */
+const ROSTER_CAP = 12
+
+function roster(me: AgentView, team: AgentView[]): string {
+  const others = team.filter((a) => a.id !== me.id)
+  const names = others.slice(0, ROSTER_CAP).map((a) => `${a.name} (${brainName(a)})`)
+  if (others.length > ROSTER_CAP) names.push(`and ${others.length - ROSTER_CAP} more, see list_agents`)
+  return names.join(', ')
+}

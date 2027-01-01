@@ -91,3 +91,8 @@
   }
 }
 
+/* One of a long list: no layout, paint or eye animation while scrolled away. */
+.offscreen-idle {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 42px;
+}

@@ -28,13 +28,14 @@ First launch shows three brains. If one says **Install** or **Sign in**, that bu
 
 ### Teams
 
-Any agent can lead up to 8 sub-agents, on any mix of brains. Tell the lead what you want ("get Codex to review this and Gemini to update the docs") and it brings them in itself, or add them by hand with **+** on the team strip.
+Any agent can lead up to 100 sub-agents, on any mix of brains. Tell the lead what you want ("get Codex to review this and Gemini to update the docs") and it brings them in itself, or add them by hand with **+** on the team strip.
 
 - Each sub-agent is a full chat of its own. Open it, read it, correct it.
 - Everyone on a team can message each other. When a sub-agent finishes, its answer goes to the lead, which wakes up and carries on.
 - A sub-agent gets the same freedom as its lead, never more, and works in the lead's folder or below it.
 - **Stop team** stops everyone. An agent you stopped stays stopped until you write to it.
-- After 40 automatic turns with no word from you, a team pauses and says so.
+- After 40 automatic turns with no word from you (5 per agent on teams bigger than 8), a team pauses and says so.
+- Every agent at work is a CLI process of 200 MB and up. When memory runs short, idle agents let go of theirs and pick up where they left off when needed. Agents that still do not fit wait their turn and say "Waiting for free memory". Eight always run.
 
 ### Your screen, mouse and keyboard
 
@@ -101,6 +102,7 @@ npm test             # adapters and hub against scripted CLIs, no tokens spent
 npm run typecheck
 npm run test:clicks  # can a real mouse reach every button
 npm run test:recover # does a dead window come back with its agents
+npm run test:crowd   # does the window keep up with 100 agents at work
 node scripts/control.mjs C:\some\empty\folder  # computer control on a test window. Takes your mouse for 15 s
 npm run build; node scripts/update.mjs C:\some\empty\folder  # a throwaway copy installs, updates itself and is removed
 npm run build; node scripts/e2e.mjs C:\some\empty\folder   # the real app with your real logins
